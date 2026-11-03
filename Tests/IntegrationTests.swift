@@ -3,7 +3,12 @@ import AVFoundation
 import CoreVideo
 
 @main struct IntegrationTests {
+    @MainActor static func pumpRunLoop() {
+        // Command-line CI tests have no NSApplication.run() to service native timers.
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
     @MainActor static func main() async throws {
+        setbuf(stdout, nil)
         _ = NSApplication.shared
         try await VideoQualityTests.run()
         let display = FullScreenDetector.DisplayGeometry(bounds: CGRect(x: 0, y: 0, width: 1440, height: 900), topSafeArea: 0)
@@ -185,6 +190,8 @@ import CoreVideo
         library.sleeping = true; library.updatePlayback(); precondition(player.rate == 0)
         library.sleeping = false; library.updatePlayback(); precondition(player.rate == 1)
         print("PASS: simulated battery and display-sleep state pause/resume")
+        // Subsequent timer/model checks use injected state, not host sleep/battery notifications.
+        library.stopMonitoring()
         library.target = library.displays[0].id
         let screenID = library.target
         precondition(WallpaperDuration.allCases.map(\.rawValue) == [86400, 21600, 10800, 3600, 1800, 300, 0])
@@ -218,8 +225,12 @@ import CoreVideo
         library.checkpointPlaylistClocks()
         library.state.playlistPlayback[screenID]?.remainingSeconds = 0
         library.schedulePlaylistTimer()
-        try await Task.sleep(for: .milliseconds(200))
-        precondition(library.state.assignments[screenID] == "dusk")
+        let timerDeadline = Date().addingTimeInterval(5)
+        while library.state.assignments[screenID] == "aurora" && Date() < timerDeadline {
+            pumpRunLoop()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        precondition(library.state.assignments[screenID] == "dusk", "Native timer did not advance: paused=\(library.paused), timer=\(library.playlistTimer != nil)")
         library.apply(Wallpaper.presets[0])
         print("PASS: a real Foundation timer fires and advances the desktop wallpaper")
         simulatedTime += 90; library.togglePause()
