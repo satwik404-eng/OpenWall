@@ -70,3 +70,48 @@ cache.Remove(videoId);
 Check(cache.Name(videoId) is null, "Removing a video removes its preview");
 Directory.Delete(temp, true);
 Console.WriteLine("All Windows playlist, fullscreen and thumbnail-cache checks passed.");
+
+// The updater operates on only disposable caches, never the durable library.
+var updateRoot = Path.Combine(temp, "update-policy");
+Directory.CreateDirectory(Path.Combine(updateRoot, "Media"));
+byte[] retainedMedia = Enumerable.Repeat((byte)87, 4096).ToArray();
+var importedPath = Path.Combine(updateRoot, "Media", "fixture.mp4");
+File.WriteAllBytes(importedPath, retainedMedia);
+var retainedLibrary = "{\"videos\":[\"fixture.mp4\"],\"playlist\":[\"saved\"]}";
+File.WriteAllText(Path.Combine(updateRoot, "library.json"), retainedLibrary);
+foreach (var name in UpdatePolicy.DisposableCaches) { Directory.CreateDirectory(Path.Combine(updateRoot, name)); File.WriteAllText(Path.Combine(updateRoot,name,"old-cache"), "old"); }
+UpdatePolicy.ClearCaches(updateRoot);
+Check(File.ReadAllBytes(importedPath).SequenceEqual(retainedMedia), "Update cleanup preserves imported video bytes and path");
+Check(File.ReadAllText(Path.Combine(updateRoot,"library.json")) == retainedLibrary, "Update cleanup preserves library and playlists");
+Check(UpdatePolicy.DisposableCaches.All(name => !Directory.Exists(Path.Combine(updateRoot,name))), "Only obsolete disposable caches are removed");
+Check(UpdatePolicy.IsNewer("2.10.0", "2.9.0") && !UpdatePolicy.IsNewer("2.0.0", "2.0.0") && !UpdatePolicy.IsNewer("1.4.0", "2.0.0"), "Numeric version comparison prevents repeat updates and downgrades");
+var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(retainedMedia)).ToLowerInvariant();
+var installerPath = Path.Combine(updateRoot, "fixture.exe"); File.WriteAllBytes(installerPath, retainedMedia);
+var updateAsset = new ReleaseAsset("OpenWall-Windows-x64-Setup.exe", "windows", "x64", "https://github.com/satwik404-eng/OpenWall/releases/download/v2.0.0/OpenWall-Windows-x64-Setup.exe", digest, retainedMedia.Length);
+_ = UpdatePolicy.Validate(new("2.0.0", null, [updateAsset]), "windows", "x64");
+await UpdatePolicy.Verify(installerPath, updateAsset);
+foreach (var wrong in new[] { updateAsset.Url.Replace("https://", "http://"), updateAsset.Url+"?redirect=evil", updateAsset.Url.Replace("satwik404-eng","other"), "file:///tmp/evil.exe" }) {
+    bool rejected = false; try { _ = UpdatePolicy.Validate(new("2.0.0",null,[updateAsset with {Url=wrong}]), "windows","x64"); } catch (InvalidDataException) { rejected=true; }
+    Check(rejected,"Untrusted installer URL rejected");
+}
+File.WriteAllBytes(installerPath, Enumerable.Repeat((byte)88, 4096).ToArray());
+bool corruptRejected=false;try { await UpdatePolicy.Verify(installerPath,updateAsset); } catch(InvalidDataException) { corruptRejected=true; }
+Check(corruptRejected,"Corrupt installer cannot be installed");
+var cadence = new UpdateCadence(); var origin=DateTimeOffset.UnixEpoch;
+Check(!cadence.ConnectivityChanged(false),"Offline launch does not check");
+Check(cadence.ConnectivityChanged(true) && !cadence.ConnectivityChanged(true),"Reconnect checks exactly once");
+cadence.Completed(origin);
+Check(!cadence.Due(origin.AddHours(5).AddSeconds(-1)) && cadence.Due(origin.AddHours(5)),"Five-hour check boundary is exact");
+cadence.Completed(origin.AddMinutes(10));
+Check(cadence.NextCheckAt == origin.AddMinutes(310),"Post-download check resets the five-hour cycle");
+cadence.ConnectivityChanged(false);
+Check(cadence.NextCheckAt is null && !cadence.Due(origin.AddDays(9)),"Offline cancels future checks");
+Check(cadence.ConnectivityChanged(true),"Return online triggers one refresh");
+var playbackOrder = new PlaybackOrder(); string[] orderIds=["a","b","c","d","e"];var nowId="a";var seen=new HashSet<string>{nowId};
+for(int i=1;i<orderIds.Length;i++){var nextId=playbackOrder.Next(nowId,orderIds,true)!;Check(nextId!=nowId,"Shuffle avoids immediate repetition");seen.Add(nextId);nowId=nextId;}
+Check(seen.Count==orderIds.Length,"Shuffle covers the collection without repetition");
+var beforeNext=nowId;var afterNext=playbackOrder.Next(nowId,orderIds,true)!;
+Check(playbackOrder.Previous(afterNext,orderIds)==beforeNext,"Previous returns to actual playback history");
+Check(playbackOrder.Next(beforeNext,orderIds,true)==afterNext,"Next retraces forward history");
+m.SetShuffle(true);m.Save();Check(new PlaylistModel(file).State.ShuffleEnabled,"Shuffle persists through restart");
+Console.WriteLine("All update, five-hour cadence, integrity and media-preservation checks passed.");

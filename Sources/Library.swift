@@ -17,6 +17,7 @@ struct Wallpaper: Codable, Identifiable, Equatable, Sendable {
 struct LibraryState: Codable {
     var videos: [Wallpaper] = []
     var assignments: [String: String] = [:]
+    var shuffleEnabled = false
     var manualPause = false
     var pauseOnBattery = true
     var pauseInFullScreen = true
@@ -30,7 +31,7 @@ struct LibraryState: Codable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case videos, assignments, manualPause, pauseOnBattery, pauseInFullScreen, liveLockScreen, playlist, playlistPlayback, speed, motionFPS, videoQuality
+        case videos, assignments, shuffleEnabled, manualPause, pauseOnBattery, pauseInFullScreen, liveLockScreen, playlist, playlistPlayback, speed, motionFPS, videoQuality
     }
     private enum LegacyKeys: String, CodingKey { case shuffleMinutes }
 
@@ -38,6 +39,7 @@ struct LibraryState: Codable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         videos = try values.decodeIfPresent([Wallpaper].self, forKey: .videos) ?? []
         assignments = try values.decodeIfPresent([String: String].self, forKey: .assignments) ?? [:]
+        shuffleEnabled = try values.decodeIfPresent(Bool.self, forKey: .shuffleEnabled) ?? false
         manualPause = try values.decodeIfPresent(Bool.self, forKey: .manualPause) ?? false
         pauseOnBattery = try values.decodeIfPresent(Bool.self, forKey: .pauseOnBattery) ?? true
         pauseInFullScreen = try values.decodeIfPresent(Bool.self, forKey: .pauseInFullScreen) ?? true
@@ -142,6 +144,7 @@ final class Library {
     var search = ""
     var notice: String?
     var importing = false
+    @ObservationIgnored var navigationOrders: [String: PlaybackOrder] = [:]
     var qualityBusy: Set<String> = []
     @ObservationIgnored var qualityJobs: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var qualityTokens: [String: UUID] = [:]
@@ -186,6 +189,8 @@ final class Library {
         self.clock = clock
         do { state = try Storage.load() }
         catch { notice = "Your saved library could not be read. The original file is untouched. \(error.localizedDescription)" }
+        if let assigned = state.assignments.sorted(by: { $0.key < $1.key }).first?.value,
+           wallpapers.contains(where: { $0.id == assigned }) { selection = assigned }
     }
 
     func start() {
@@ -277,6 +282,9 @@ final class Library {
         selection = item.id
         let screens = NSScreen.screens.filter { target == "all" || $0.wallpaperID == target }
         for screen in screens {
+            var order = navigationOrders[screen.wallpaperID] ?? PlaybackOrder()
+            order.record(current: state.assignments[screen.wallpaperID], selected: item.id)
+            navigationOrders[screen.wallpaperID] = order
             state.assignments[screen.wallpaperID] = item.id
             if let entry = playlistEntry(for: item.id) {
                 state.playlistPlayback[screen.wallpaperID] = PlaylistPlayback(entryID: entry.id, remainingSeconds: entry.duration.seconds)

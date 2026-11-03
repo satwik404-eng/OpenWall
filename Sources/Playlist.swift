@@ -92,12 +92,34 @@ struct PlaylistPlayback: Codable, Equatable {
         save()
     }
 
-    func nextInPlaylist() {
+    func setShuffle(_ enabled: Bool) {
+        state.shuffleEnabled = enabled
+        navigationOrders.removeAll()
+        save()
+    }
+
+    func nextInPlaylist() { navigateWallpaper(by: 1) }
+    func previousWallpaper() { navigateWallpaper(by: -1) }
+
+    func navigateWallpaper(by direction: Int) {
         checkpointPlaylistClocks()
+        let candidates = state.playlist.isEmpty ? wallpapers.map(\.id) : state.playlist.map(\.wallpaperID)
         for display in displays where target == "all" || display.id == target {
-            guard let progress = state.playlistPlayback[display.id] else { continue }
-            advancePlaylist(on: display.id, after: progress.entryID)
+            var order = navigationOrders[display.id] ?? PlaybackOrder()
+            let current = state.assignments[display.id] ?? selection
+            let id = direction < 0 ? order.previous(current: current, candidates: candidates)
+                : order.next(current: current, candidates: candidates, shuffled: state.shuffleEnabled)
+            navigationOrders[display.id] = order
+            guard let id, let item = wallpapers.first(where: { $0.id == id }) else { continue }
+            if let entry = playlistEntry(for: id) { playEntry(entry, on: display.id) }
+            else {
+                state.assignments[display.id] = id
+                state.playlistPlayback.removeValue(forKey: display.id)
+                selection = id
+                if let screen = NSScreen.screens.first(where: { $0.wallpaperID == display.id }) { applyToScreen(item, screen: screen) }
+            }
         }
+        syncLockScreen()
         schedulePlaylistTimer()
         save()
     }
@@ -151,7 +173,11 @@ struct PlaylistPlayback: Codable, Equatable {
             state.playlistPlayback.removeValue(forKey: screenID)
             return
         }
-        playEntry(state.playlist[(index + 1) % state.playlist.count], on: screenID)
+        var order = navigationOrders[screenID] ?? PlaybackOrder()
+        let candidates = state.playlist.map(\.wallpaperID)
+        let id = order.next(current: state.playlist[index].wallpaperID, candidates: candidates, shuffled: state.shuffleEnabled)
+        navigationOrders[screenID] = order
+        if let entry = state.playlist.first(where: { $0.wallpaperID == id }) { playEntry(entry, on: screenID) }
     }
 
     private func playEntry(_ entry: PlaylistEntry, on screenID: String) {

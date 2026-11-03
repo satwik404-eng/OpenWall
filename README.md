@@ -5,6 +5,41 @@ No account, subscription, analytics, paid catalog, or cloud library.
 
 [Download the latest release](https://github.com/satwik404-eng/OpenWall/releases/latest)
 
+## OpenWall 2.0: Studio
+
+A dark wallpaper studio inspired by a compact music player: floating navigation,
+large wallpaper artwork, Next up, collections, search, and a floating bottom player.
+The back/forward buttons mean **previous wallpaper / next wallpaper**. **Shuffle**
+randomizes rotation without immediate repeats and visits the whole collection;
+Previous retraces actual playback history. It works with a playlist or the library.
+
+The installed version appears in the player and Settings. Updates are checked on
+launch, every **five hours**, and once when internet access returns. Offline checks
+stay silent. When a compatible newer release exists, **Update Available** asks to
+download it; clicking downloads immediately. The button is grey/disabled after the
+download, and a separate **Restart and install** action applies it. An immediate
+post-download check starts the next five-hour cycle. Download checks use GitHub;
+your wallpaper library is never uploaded.
+
+The updater checks the release source, platform, filename, size and SHA-256. Mac
+also validates the app bundle identity/version/signature. Replacement helpers wait
+for OpenWall to exit, replace the managed app, relaunch, and roll back if launch is
+not acknowledged. On success they remove the old app and staged installer. Named
+browser, preview and transcode caches regenerate after a version change. **Imported
+videos, original source files, library metadata and playlists are not cleanup targets,
+and their storage paths do not change.** An updater never deletes the whole local
+data root. Uninstallation also keeps the imported library.
+
+GitHub Releases is the release database; only the latest verified stable release
+and its platform installers are retained. Publication waits for the Mac DMG and
+both Windows EXE installers, verifies the public downloads/index, then deletes old
+stable release assets and records. Source tags and commit history remain. For the
+next release, update `version.txt`, platform plist versions and the Windows project
+version, then push to main. The release workflow builds, tests and publishes it.
+For manual installer uploads, publish/edit the complete release or run the
+**Index manually published installers** workflow; incomplete uploads never prune
+working downloads. No separate database, account or paid release server is required.
+
 ## One click to apply
 
 Click any wallpaper card to apply it immediately to the selected displays.
@@ -47,7 +82,7 @@ removes its copies, and unfinished work is cleaned on the next app launch.
 
 Add wallpapers, arrange their order with the up/down controls, and give each one
 its own duration: **1 day, 6 hours, 3 hours, 1 hour, 30 minutes, 5 minutes, or Forever**.
-Start the playlist to cycle in order. Forever holds until you choose Next or another
+Start the playlist to cycle in order, or enable Shuffle in the player for random rotation. Forever holds until you choose Next or another
 wallpaper. Clicking a playlist member starts it immediately with its full duration;
 clicking a wallpaper outside the playlist stops rotation on those displays.
 
@@ -61,8 +96,7 @@ the desktop choice is separated from the idle screen-saver choice in the native
 wallpaper store, so a linked aerial cannot override the stopped image. A backup is
 kept there; the live lock-screen feature remains experimental.
 Normal quit saves that remaining time. Stopping the playlist leaves the current
-wallpaper visible; Stop removes the desktop wallpapers. Existing shuffle settings
-on Mac migrate to an ordered playlist.
+wallpaper visible; Stop removes the desktop wallpapers. Older playlist settings are migrated without moving your imported videos.
 
 ## Install on Mac
 
@@ -120,12 +154,17 @@ wallpaper while this saver is already running takes effect next start.
 
 ## Install on Windows
 
-Download OpenWall-Windows-x64.zip for Intel/AMD PCs, or
-OpenWall-Windows-arm64.zip for ARM PCs. Extract the entire ZIP and double-click
-**Start OpenWall.cmd** launcher, or open the inner OpenWall folder and run
-**OpenWall.exe** (Type: Application). Keep all extracted files together. Requires **Windows 10 version
-2004+ or Windows 11** and the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
-.NET is bundled; no separate .NET installation or administrator access is needed.
+Download **OpenWall-Windows-x64-Setup.exe** for Intel/AMD PCs, or
+**OpenWall-Windows-arm64-Setup.exe** for ARM PCs from the latest release.
+Run the installer; OpenWall appears in the Start menu. Installation is per-user
+under `%LOCALAPPDATA%\Programs\OpenWall` and does not require administrator access.
+.NET is bundled. Windows 10 version 2004+ or Windows 11 and the
+[Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) are required.
+
+If upgrading from the old 1.4 portable ZIP, quit that copy from its tray menu and
+install 2.0 once. Your existing `%LOCALAPPDATA%\OpenWall\Media` and `library.json`
+stay in place. OpenWall does not guess at arbitrary old extracted folders or erase
+personal files you might have placed alongside a portable copy.
 
 The Windows app includes the motion collection, local video import, direct click to
 apply, per-display playlists, battery/full-screen/session-lock pause, and tray controls.

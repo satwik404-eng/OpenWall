@@ -3,13 +3,14 @@ set -euo pipefail
 cd "${0:A:h}"
 destination="${1:-../OpenWall.app}"
 mkdir -p "$destination/Contents/MacOS" "$destination/Contents/Resources" .build
-arch_name="$(uname -m)"
+arch_name="${OPENWALL_ARCH:-$(uname -m)}"
 xcrun swiftc -swift-version 5 -O -target "$arch_name-apple-macosx14.0" \
     -module-cache-path .build/module-cache \
     Sources/*.swift -o "$destination/Contents/MacOS/OpenWall" \
     -framework SwiftUI -framework AppKit -framework AVFoundation -framework AVKit \
     -framework IOKit -framework ServiceManagement -framework VideoToolbox -framework CoreImage
 cp Shared/motion-catalog.json "$destination/Contents/Resources/motion-catalog.json"
+cp Resources/install-update.sh "$destination/Contents/Resources/install-update.sh"
 cp Resources/Info.plist "$destination/Contents/Info.plist"
 cp THIRD-PARTY-NOTICES.md "$destination/Contents/Resources/THIRD-PARTY-NOTICES.md"
 ditto ThirdParty "$destination/Contents/Resources/ThirdParty"

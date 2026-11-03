@@ -150,3 +150,16 @@ multiple physical monitors, Intel execution, Spaces/Stage Manager combinations,
 macOS 14 execution, notarization, or long-running energy usage. Timed shuffle uses
 the same switching path tested by manual shuffle, but a full timer interval was
 not waited out. The app is ad-hoc signed, not notarized.
+
+## 2.0.0 Studio UI and in-app updater
+
+Local checks for this release:
+
+- The native SwiftUI app and bundled screen saver compile and pass code-signature verification.
+- A native offscreen NSHostingView snapshot renders the actual Mac studio view. An isolated headless Chromium run renders the shipped Windows HTML/CSS/JS and tests search, previous/next/shuffle messages, update-available/download/progress/disabled/restart states, and the minimum window width.
+- Swift and .NET model tests cover numeric versions, trusted release URLs/platforms, SHA-256 and size failures, five-hour scheduling, once-per-reconnect decisions, shuffle/history and byte-for-byte preservation of media/library files during cache cleanup.
+- The real Mac integration suite generates and imports H.264, prepares quality copies, applies/pauses/resumes wallpaper, advances playlists, preserves remaining durations, captures quit-to-still frames, and preserves original video files.
+- The Mac replacement helper is tested in an isolated Applications/data fixture, both for successful replacement/old-bundle removal and failed-launch rollback. User media and metadata retain the same paths and bytes.
+- GitHub publication is gated on these tests, both Windows architectures, and a real Windows runner installing the EXE twice while checking obsolete application files are removed and imported-video/library bytes remain unchanged. Publication verifies all public installer hashes and the latest manifest before deleting superseded release assets/records.
+
+Limits: the five-hour boundary and reconnect decisions are simulated in unit tests; this is not a five-hour physical-device network trial. The Windows UI uses a simulated native WebView2 message bridge in its headless test. Windows Explorer wallpaper embedding, end-user policy/SmartScreen behavior and the full interactive updater/relaunch flow still require a normal Windows desktop session. Historical native Windows validation limits below remain relevant. Mac downloads are ad-hoc signed, not Apple-notarized; Windows installers are unsigned. A failure to verify or start the new version must keep/restore the previous application. Durable media, source videos, playlists, settings and lock-screen backups are excluded from cleanup.

@@ -2,7 +2,7 @@ import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var preparingQuit = false
-    func applicationDidFinishLaunching(_ notification: Notification) { Library.shared.start() }
+    func applicationDidFinishLaunching(_ notification: Notification) { UpdateManager.prepareForLaunch(); Library.shared.start(); UpdateManager.acknowledgeLaunch(); UpdateManager.shared.startAutomaticChecks() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !preparingQuit else { return .terminateLater }
@@ -23,7 +23,8 @@ struct OpenWallApp: App {
         Window("OpenWall", id: "library") {
             LibraryView(library: Library.shared)
         }
-        .defaultSize(width: 1120, height: 790)
+        .defaultSize(width: 1180, height: 850)
+        .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {

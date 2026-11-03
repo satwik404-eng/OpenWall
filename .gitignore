@@ -5,3 +5,7 @@
 **/bin/
 **/obj/
 publish/
+
+.logs/
+release/
+__pycache__/

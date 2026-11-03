@@ -9,6 +9,7 @@ namespace OpenWall.Windows;
 internal sealed class LibraryWindow : Form {
     private readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenWall");
     private readonly WebView2 browser = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(16, 19, 22) };
+    private readonly UpdateService updater;
     private readonly NotifyIcon tray = new();
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 2000 };
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -26,8 +27,10 @@ internal sealed class LibraryWindow : Form {
     private string[] Targets => Connected.Where(id => target == "all" || target == id).ToArray();
 
     public LibraryWindow() {
-        Text = "OpenWall 1.4.0 — Windows";
-        Size = new(1120, 780); MinimumSize = new(900, 650);
+        Text = "OpenWall " + UpdateService.CurrentVersion;
+        UpdateService.PrepareForLaunch(root);
+        updater = new(root, action => { if (!quitting && !IsDisposed && IsHandleCreated) BeginInvoke(action); }) { Changed = SendState };
+        Size = new(1180, 850); MinimumSize = new(940, 720);
         StartPosition = FormStartPosition.CenterScreen;
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? SystemIcons.Application;
         Directory.CreateDirectory(Media);
@@ -76,7 +79,7 @@ internal sealed class LibraryWindow : Form {
             UpdatePause();
             // The page ready command restores playback under the command gate.
             // Starting another restore here can create duplicate WebView controllers.
-            timer.Start();
+            timer.Start(); updater.Start();
             if (model.LoadError is not null) Notice(model.LoadError);
         } catch (WebView2RuntimeNotFoundException) {
             ShowRuntimeHelp();
@@ -120,7 +123,7 @@ internal sealed class LibraryWindow : Form {
             state = model.State, wallpapers = model.Wallpapers.Select(w => new {
                 w.Id, w.Name, w.Filename, w.PixelWidth, w.PixelHeight, qualityBusy = qualityJobs.ContainsKey(w.Id), thumbnail = thumbnails.Name(w.Id), thumbnailRevision = thumbnails.Revision(w.Id)
             }), target, status = Status,
-            paused = model.Paused, importing, version = "1.4.0 Windows",
+            paused = model.Paused, importing, version = UpdateService.CurrentVersion, update = updater.Snapshot,
             sentAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             displays = Screen.AllScreens.Select((s, i) => new { id = s.DeviceName, name = "Display " + (i + 1) + (s.Primary ? " · Main" : "") })
         }, PlaylistModel.Json));
@@ -178,6 +181,9 @@ internal sealed class LibraryWindow : Form {
     }
 
     private async Task Command(string command, JsonElement data = default) {
+        if (command == "checkUpdate") { await updater.Check(); return; }
+        if (command == "downloadUpdate") { await updater.Download(); return; }
+        if (command == "installUpdate") { if (await updater.Install()) Quit(); return; }
         if (!await gate.WaitAsync(0)) return;
         try {
             string Arg(string name) => data.ValueKind == JsonValueKind.Object && data.TryGetProperty(name, out var property) ? property.ToString() : "";
@@ -195,6 +201,8 @@ internal sealed class LibraryWindow : Form {
                 if (model.State.Playlist.FirstOrDefault() is { } first) model.Apply(first.WallpaperId, Targets);
                 break;
             case "stopPlaylist": foreach (var screen in Targets) model.State.Playback.Remove(screen); break;
+            case "previous": foreach (var screen in Targets) model.Previous(screen); break;
+            case "shuffle": model.SetShuffle(!model.State.ShuffleEnabled); break;
             case "next": foreach (var screen in Targets) model.Next(screen); break;
             case "pause": model.State.ManualPause = !model.State.ManualPause; break;
             case "stop": model.State.Playback.Clear(); model.State.Assignments.Clear(); break;
@@ -338,7 +346,7 @@ internal sealed class LibraryWindow : Form {
         Application.Exit();
     }
     protected override void Dispose(bool disposing) {
-        if (disposing) { timer.Dispose(); tray.Dispose(); browser.Dispose(); }
+        if (disposing) { updater.Dispose(); timer.Dispose(); tray.Dispose(); browser.Dispose(); }
         base.Dispose(disposing);
     }
 }

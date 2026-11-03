@@ -7,7 +7,7 @@ struct PlaylistView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Your wallpaper playlist").font(.title2.bold())
-                    Text("Each wallpaper gets its own timer. The list repeats in order.")
+                    Text("Each wallpaper gets its own timer. Enable shuffle in the player for a random order.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()

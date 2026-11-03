@@ -1,0 +1,25 @@
+name: Index manually published installers and prune older releases
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Complete release tag to index (for example v2.1.0)'
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: openwall-stable-release
+  cancel-in-progress: false
+jobs:
+  index:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the complete newest release before replacing its index
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: python3 tools/publish-release.py --index-tag "$RELEASE_TAG"

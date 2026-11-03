@@ -13,6 +13,7 @@ public class LibraryState {
     public List<PlaylistEntry> Playlist { get; set; } = [];
     public Dictionary<string, string> Assignments { get; set; } = [];
     public Dictionary<string, PlaylistProgress> Playback { get; set; } = [];
+    public bool ShuffleEnabled { get; set; }
     public bool ManualPause { get; set; }
     public bool PauseOnBattery { get; set; } = true;
     public bool PauseInFullScreen { get; set; } = true;
@@ -35,6 +36,7 @@ public class PlaylistModel {
     public IEnumerable<Wallpaper> Wallpapers => Presets.Concat(State.Videos);
     public bool Paused { get; private set; }
     private readonly Dictionary<string, double> anchors = [];
+    private readonly Dictionary<string, PlaybackOrder> orders = [];
     private readonly Func<double> clock;
     private readonly string file;
     public string? LoadError { get; private set; }
@@ -78,6 +80,8 @@ public class PlaylistModel {
         Checkpoint();
         if (!Wallpapers.Any(w => w.Id == id)) throw new InvalidOperationException("Wallpaper not found.");
         foreach (var display in displays) {
+            if (!orders.TryGetValue(display, out var order)) orders[display] = order = new();
+            order.Record(State.Assignments.GetValueOrDefault(display), id);
             State.Assignments[display] = id;
             var entry = State.Playlist.FirstOrDefault(e => e.WallpaperId == id);
             if (entry is null) State.Playback.Remove(display);
@@ -108,13 +112,20 @@ public class PlaylistModel {
         Anchor(connected);
         return changed;
     }
-    public void Next(string screen) {
-        if (!State.Playback.TryGetValue(screen, out var current)) return;
-        var index = State.Playlist.FindIndex(e => e.Id == current.EntryId);
-        if (index < 0 || State.Playlist.Count == 0) { State.Playback.Remove(screen); return; }
-        var next = State.Playlist[(index + 1) % State.Playlist.Count];
-        State.Assignments[screen] = next.WallpaperId;
-        State.Playback[screen] = new() { EntryId = next.Id, Remaining = next.Duration == 0 ? null : next.Duration };
+    public void SetShuffle(bool enabled) { State.ShuffleEnabled = enabled; orders.Clear(); }
+    public void Next(string screen) => Navigate(screen, false);
+    public void Previous(string screen) => Navigate(screen, true);
+    private void Navigate(string screen, bool backwards) {
+        Checkpoint();
+        var candidates = (State.Playlist.Count > 0 ? State.Playlist.Select(e => e.WallpaperId) : Wallpapers.Select(w => w.Id)).ToArray();
+        if (!orders.TryGetValue(screen, out var order)) orders[screen] = order = new();
+        State.Assignments.TryGetValue(screen, out var current);
+        var id = backwards ? order.Previous(current, candidates) : order.Next(current, candidates, State.ShuffleEnabled);
+        if (id is null) return;
+        State.Assignments[screen] = id;
+        var entry = State.Playlist.FirstOrDefault(e => e.WallpaperId == id);
+        if (entry is null) State.Playback.Remove(screen);
+        else State.Playback[screen] = new() { EntryId = entry.Id, Remaining = entry.Duration == 0 ? null : entry.Duration };
     }
     public void Move(string entryId, int direction) {
         var index = State.Playlist.FindIndex(e => e.Id == entryId);

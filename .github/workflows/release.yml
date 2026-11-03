@@ -1,0 +1,129 @@
+name: Build, verify and publish OpenWall
+on:
+  push:
+    branches: [main]
+    paths: ['Sources/**', 'Windows/**', 'Windows.Tests/**', 'Tests/**', 'Shared/**', 'Resources/**', 'ScreenSaver/**', 'packaging/**', 'tools/**', 'build.command', 'test.command', 'version.txt', '.github/workflows/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: openwall-stable-release
+  cancel-in-progress: false
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 tools/check-version.py
+      - name: Playback, media and update tests
+        run: |
+          ./test.command
+          mkdir -p .build
+          xcrun swiftc -swift-version 5 -module-cache-path .build/module-cache Sources/UpdatePolicy.swift Sources/PlaybackOrder.swift Tests/UpdateTests.swift -o .build/update-tests
+          .build/update-tests
+          python3 tools/test-update-helper.py
+          python3 Tests/ReleasePolicyTests.py
+          node Tests/FrameRateTests.cjs
+          xcrun swiftc -swift-version 5 -module-cache-path .build/module-cache Sources/MotionCatalog.swift Sources/MotionArtwork.swift Tests/MotionCatalogTests.swift -o .build/motion-tests -framework SwiftUI -framework AppKit
+          .build/motion-tests .build/motion-fixtures
+          node Tests/MotionParityTests.cjs .build/motion-fixtures/geometry.json
+      - name: Verify the Windows interface and updater controls
+        run: |
+          npm install --prefix .build/ui-test --no-save playwright@1.62.1
+          .build/ui-test/node_modules/.bin/playwright install chromium
+          OPENWALL_PLAYWRIGHT="$PWD/.build/ui-test/node_modules/playwright" node Tests/StudioUITests.cjs
+      - name: Package Apple Silicon DMG
+        env:
+          OPENWALL_ARCH: arm64
+        run: |
+          bash packaging/package-macos.sh release
+          test "$(lipo -archs .build/OpenWall.app/Contents/MacOS/OpenWall)" = arm64
+          hdiutil verify release/OpenWall-macOS-arm64.dmg
+          codesign --verify --deep --strict .build/OpenWall.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-installer
+          path: release/*.dmg
+          retention-days: 1
+  windows:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate versions and logic
+        run: |
+          python tools/check-version.py
+          dotnet run --project Windows.Tests/OpenWall.Tests.csproj
+          node Tests/FrameRateTests.cjs
+      - name: Build app and installer
+        shell: pwsh
+        run: |
+          ./Windows/build.ps1 -Runtime win-${{ matrix.arch }} -Output ../publish
+          New-Item -ItemType Directory -Force release | Out-Null
+          $nsis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $nsis)) { choco install nsis --yes --no-progress; if ($LASTEXITCODE -ne 0) { throw 'NSIS install failed' } }
+          $version = (Get-Content version.txt -Raw).Trim()
+          & $nsis "/DVERSION=$version" "/DPAYLOAD=$pwd\publish" "/DOUTFILE=$pwd\release\OpenWall-Windows-${{ matrix.arch }}-Setup.exe" packaging/windows-installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+      - name: Verify in-place installer replacement and library preservation
+        if: matrix.arch == 'x64'
+        shell: pwsh
+        run: |
+          $installer = Join-Path $pwd 'release/OpenWall-Windows-x64-Setup.exe'
+          $first = Start-Process $installer -ArgumentList '/S' -Wait -PassThru
+          if ($first.ExitCode -ne 0) { throw 'First installation failed' }
+          $root = Join-Path $env:LOCALAPPDATA 'OpenWall'
+          $media = Join-Path $root 'Media'
+          New-Item -ItemType Directory -Force $media | Out-Null
+          [IO.File]::WriteAllBytes((Join-Path $media 'keep-imported.mp4'), [byte[]](1..255))
+          $library = Join-Path $root 'library.json'
+          '{"videos":["keep-imported.mp4"],"playlist":["keep"]}' | Set-Content $library
+          $before = (Get-FileHash (Join-Path $media 'keep-imported.mp4')).Hash
+          $beforeLibrary = (Get-FileHash $library).Hash
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs/OpenWall'
+          'old application file' | Set-Content (Join-Path $installed 'obsolete-version.tmp')
+          $second = Start-Process $installer -ArgumentList '/S' -Wait -PassThru
+          if ($second.ExitCode -ne 0) { throw 'Upgrade installation failed' }
+          if (Test-Path (Join-Path $installed 'obsolete-version.tmp')) { throw 'Obsolete app file retained' }
+          if (Test-Path "$installed.previous") { throw 'Old app directory retained' }
+          if ((Get-FileHash (Join-Path $media 'keep-imported.mp4')).Hash -ne $before) { throw 'Imported video changed' }
+          if ((Get-FileHash $library).Hash -ne $beforeLibrary) { throw 'Library changed' }
+          Write-Output 'PASS: real Windows installer replaces the old application and preserves video/library bytes and paths'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}-installer
+          path: release/*.exe
+          retention-days: 1
+  publish:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-installer'
+          path: release
+          merge-multiple: true
+      - name: Publish complete release, verify public files, then prune old versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/publish-release.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-verification-report
+          path: release/release-report.json
+          if-no-files-found: ignore
+          retention-days: 7
