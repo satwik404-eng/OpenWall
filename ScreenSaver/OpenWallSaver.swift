@@ -9,7 +9,7 @@ import IOKit.ps
 final class OpenWallSaverView: ScreenSaverView {
     private var player: AVQueuePlayer?
     private var looper: AVPlayerLooper?
-    private var videoLayer: AVPlayerLayer?
+    private var videoLayer: CALayer?
     private var motionPreset: String?
     private var motionPaused = false
     override var isFlipped: Bool { true }
@@ -37,17 +37,20 @@ final class OpenWallSaverView: ScreenSaverView {
             pauseOnBattery = (type as String) == kIOPSBatteryPowerValue
         }
         if let filename = video?["filename"] as? String, filename == (filename as NSString).lastPathComponent {
-            if pauseOnBattery,
-               let thumbnail = NSImage(contentsOf: root.appendingPathComponent("Thumbnails").appendingPathComponent(id + ".jpg")) {
-                let poster = AVPlayerLayer()
+            let isPhoto = video?["photo"] as? Bool == true
+            let media = root.appendingPathComponent("Media").appendingPathComponent(filename)
+            let still = isPhoto ? media : root.appendingPathComponent("Thumbnails").appendingPathComponent(id + ".jpg")
+            if (isPhoto || pauseOnBattery), let thumbnail = NSImage(contentsOf: still) {
+                let poster = CALayer()
                 poster.contents = thumbnail.cgImage(forProposedRect: nil, context: nil, hints: nil)
                 poster.contentsGravity = .resizeAspectFill; poster.frame = bounds
                 layer?.addSublayer(poster); videoLayer = poster
                 return
             }
+            if isPhoto { return }
             let quality = (state["videoQuality"] as? [String: Int])?[id] ?? 0
             let cached = root.appendingPathComponent("VideoQuality").appendingPathComponent("\(id)-\(quality).mov")
-            let url = quality > 0 && FileManager.default.fileExists(atPath: cached.path) ? cached : root.appendingPathComponent("Media").appendingPathComponent(filename)
+            let url = quality > 0 && FileManager.default.fileExists(atPath: cached.path) ? cached : media
             if FileManager.default.fileExists(atPath: url.path) {
                 let queue = AVQueuePlayer()
                 queue.isMuted = true

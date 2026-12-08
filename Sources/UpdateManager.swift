@@ -15,7 +15,7 @@ private final class DownloadMonitor: NSObject, URLSessionDownloadDelegate, @unch
 
 @MainActor @Observable final class UpdateManager {
     static let shared = UpdateManager()
-    static var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0.0" }
+    static var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0.1" }
     #if arch(arm64)
     static let architecture = "arm64"
     #else
@@ -149,7 +149,7 @@ private final class DownloadMonitor: NSObject, URLSessionDownloadDelegate, @unch
             let target = Self.updates.appendingPathComponent(asset.name)
             try FileManager.default.moveItem(at: temporary, to: target)
             try JSONEncoder().encode(release).write(to: Self.updates.appendingPathComponent("downloaded-release.json"), options: .atomic)
-            downloaded = target; progress = 1; status = "OpenWall \(release.version) is ready. Restart to install; your videos and playlists stay in place."
+            downloaded = target; progress = 1; status = "OpenWall \(release.version) is ready. Restart to install; your media and playlists stay in place."
         } catch {
             downloaded = nil; try? FileManager.default.removeItem(at: Self.updates)
             status = Self.offline(error) ? "OpenWall \(release.version) is available. Download it when you’re back online." : "Download failed: \(error.localizedDescription)"

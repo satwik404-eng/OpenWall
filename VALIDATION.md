@@ -1,5 +1,19 @@
 # Validation — 25 October 2026
 
+## Version 2.0.1 — Photo wallpapers and media folder
+
+Mac native integration verified automatic photo import, photo thumbnails, still
+desktop rendering, playlists, folder persistence and switching, deduplication,
+missing-folder recovery and original-file preservation. The existing video
+playback, quality, pause, playlist and quit-to-still tests also passed.
+
+Both Windows architectures cross-build. Model tests verify migration, photo
+assignment and saved folder settings. The Studio interface harness verifies
+first-run folder choices, the settings rescan command and photo controls. The
+renderer harness verifies that a still photo stays visible without a player
+or motion callback. Native Windows desktop and secure screen-saver behavior
+still require on-device verification.
+
 ## Version 1.4.0 — Frame rate and source-aware resolution
 
 Mac integration checks create a real H.264 3840 × 2160 fixture, encode silent

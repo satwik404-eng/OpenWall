@@ -60,7 +60,7 @@ window.thumbnailPreviews = (() => {
       return true;
     },
     update(items) {
-      const current = new Set(items.filter(w => w.filename && !w.thumbnail).map(w => w.id));
+      const current = new Set(items.filter(w => w.filename && !w.photo && !w.thumbnail).map(w => w.id));
       for (const id of pending.keys()) if (!current.has(id)) pending.delete(id);
       for (const item of items)
         if (current.has(item.id) && !attempted.has(item.id)) pending.set(item.id, item.filename);

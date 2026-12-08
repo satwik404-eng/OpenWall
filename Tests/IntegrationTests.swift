@@ -10,6 +10,8 @@ import CoreVideo
     @MainActor static func main() async throws {
         setbuf(stdout, nil)
         _ = NSApplication.shared
+        try await FolderMediaTests.run()
+        if CommandLine.arguments.contains("--folder-media") { return }
         try await VideoQualityTests.run()
         let display = FullScreenDetector.DisplayGeometry(bounds: CGRect(x: 0, y: 0, width: 1440, height: 900), topSafeArea: 0)
         func detects(_ bounds: CGRect, pid: pid_t = 42, layer: Int = 0, alpha: Double = 1,

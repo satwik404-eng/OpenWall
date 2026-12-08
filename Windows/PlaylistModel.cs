@@ -2,7 +2,9 @@ using System.Text.Json;
 
 namespace OpenWall.Windows;
 
-public record Wallpaper(string Id, string Name, string? Filename = null, int PixelWidth = 0, int PixelHeight = 0);
+public record Wallpaper(string Id, string Name, string? Filename = null, int PixelWidth = 0, int PixelHeight = 0, bool Photo = false) {
+    public bool IsVideo => Filename is not null && !Photo;
+}
 public record PlaylistEntry(string Id, string WallpaperId, int Duration = 3600);
 public class PlaylistProgress {
     public string EntryId { get; set; } = "";
@@ -18,6 +20,8 @@ public class LibraryState {
     public bool PauseOnBattery { get; set; } = true;
     public bool PauseInFullScreen { get; set; } = true;
     public double Speed { get; set; } = 1;
+    public string? MediaFolder { get; set; }
+    public Dictionary<string, string> FolderImports { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public int MotionFPS { get; set; } = 60;
     public Dictionary<string, int> VideoQuality { get; set; } = [];
 }
@@ -48,6 +52,7 @@ public class PlaylistModel {
             try { State = JsonSerializer.Deserialize<LibraryState>(File.ReadAllText(file), Json) ?? new(); }
             catch (Exception error) { LoadError = "The saved library could not be read. " + error.Message; }
         }
+        State.FolderImports = new(State.FolderImports, StringComparer.OrdinalIgnoreCase);
         if (!VideoQualityPolicy.FrameRates.Contains(State.MotionFPS)) State.MotionFPS = 60;
         State.VideoQuality = State.VideoQuality.Where(p => State.Videos.Any(v => v.Id == p.Key) && new[] {0,1080,1440,2160}.Contains(p.Value)).ToDictionary();
         Paused = State.ManualPause;

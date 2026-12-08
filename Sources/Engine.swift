@@ -62,7 +62,14 @@ final class WallpaperSession {
         window.isReleasedWhenClosed = false
         window.hidesOnDeactivate = false
         window.title = "OpenWall Desktop — \(item.name)"
-        if let filename = item.filename {
+        if item.isPhoto, let filename = item.filename,
+           let image = try? FolderMedia.photo(Storage.media.appendingPathComponent(filename), maxSize: 5120) {
+            let surface = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            surface.wantsLayer = true
+            surface.layer?.contents = image
+            surface.layer?.contentsGravity = .resizeAspectFill
+            window.contentView = surface
+        } else if item.isVideo, let filename = item.filename {
             let surface = PlayerSurface(frame: NSRect(origin: .zero, size: screen.frame.size))
             let player = AVQueuePlayer()
             player.isMuted = true
@@ -79,7 +86,7 @@ final class WallpaperSession {
                 }
             }
             if !paused { player.playImmediately(atRate: Float(speed)) }
-        } else {
+        } else if !item.isImported {
             window.contentView = NSHostingView(rootView: MotionArtwork(preset: item.id, animated: !paused, framesPerSecond: self.motionFPS))
         }
         window.orderFrontRegardless()
@@ -103,6 +110,9 @@ final class WallpaperSession {
     func close() { observation = nil; player?.pause(); looper?.disableLooping(); window.close() }
 
     func freezeFrame() async throws -> CGImage {
+        if item.isPhoto, let filename = item.filename {
+            return try FolderMedia.photo(Storage.media.appendingPathComponent(filename), maxSize: 2560)
+        }
         if let player, let asset = player.currentItem?.asset {
             let time = player.currentTime()
             player.pause()
@@ -134,7 +144,7 @@ final class WallpaperEngine {
     func apply(_ item: Wallpaper, to screen: NSScreen, paused: Bool, speed: Double, motionFPS: Int = 24, videoURL: URL? = nil) {
         if let filename = item.filename,
            !FileManager.default.fileExists(atPath: Storage.media.appendingPathComponent(filename).path) {
-            onError?("\(item.name) is missing from the local library. Import the video again.")
+            onError?("\(item.name) is missing from the local library. Import the media again.")
             return
         }
         sessions.removeValue(forKey: screen.wallpaperID)?.close()

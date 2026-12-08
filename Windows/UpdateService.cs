@@ -7,7 +7,7 @@ using System.Text.Json;
 
 namespace OpenWall.Windows;
 internal sealed class UpdateService(string dataRoot, Action<Action> dispatch) : IDisposable {
-    public static string CurrentVersion => typeof(UpdateService).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "2.0.0";
+    public static string CurrentVersion => typeof(UpdateService).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "2.0.1";
     private readonly UpdateCadence cadence = new();
     private System.Threading.Timer? refreshTimer;
     private bool automaticStarted, hasChecked;

@@ -13,6 +13,20 @@ var qualityId=Guid.NewGuid().ToString("N"); m.State.Videos.Add(new(qualityId,"fi
 Check(new PlaylistModel(file).State.VideoQuality[qualityId]==1440,"Per-video quality persists");
 m.State.MotionFPS=999; m.Save(); Check(new PlaylistModel(file).State.MotionFPS==60,"Invalid frame rate resets safely");
 m.State.Videos.RemoveAll(v => v.Id == qualityId); m.State.VideoQuality.Remove(qualityId); m.State.MotionFPS=60; m.Save();
+var mediaStateFile = Path.Combine(temp, "media-library.json");
+Directory.CreateDirectory(temp);
+File.WriteAllText(mediaStateFile, """{"videos":[{"id":"video","name":"Existing video","filename":"old.mov"}]}""");
+var mediaModel = new PlaylistModel(mediaStateFile);
+Check(mediaModel.State.MediaFolder is null && mediaModel.State.Videos.Single().IsVideo, "Existing videos load before folder setup");
+mediaModel.State.MediaFolder = Path.Combine(temp, "Wallpaper folder");
+mediaModel.State.FolderImports.Add(Path.Combine(mediaModel.State.MediaFolder, "Mountain.png"), "fixture-stamp");
+var photo = new Wallpaper("photo", "Mountain", "mountain.jpg", 3840, 2160, Photo: true);
+mediaModel.State.Videos.Add(photo);
+mediaModel.Add(photo.Id); mediaModel.Apply(photo.Id, ["screen"]); mediaModel.Save();
+var mediaReload = new PlaylistModel(mediaStateFile);
+Check(mediaReload.State.MediaFolder == mediaModel.State.MediaFolder && mediaReload.State.FolderImports.Count == 1
+    && mediaReload.State.Videos.Last().Photo && mediaReload.State.Assignments["screen"] == photo.Id
+    && !VideoQualityPolicy.NeedsCopy(photo, 1080), "Folder, photo, and photo playlist assignment persist without video-quality conversion");
 string[] screens = ["main", "other"];
 Check(PlaylistModel.Durations.SequenceEqual(new[] { 86400,21600,10800,3600,1800,300,0 }), "All seven requested durations");
 Check(m.Wallpapers.Count() == 89 && m.Wallpapers.Select(w => w.Id).Distinct().Count() == 89, "89 unique original motion wallpapers");

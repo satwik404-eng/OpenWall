@@ -22,7 +22,9 @@ enum LockScreenFailure: LocalizedError {
     static func poster(for item: Wallpaper) async throws -> URL {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let image: CGImage
-        if let filename = item.filename {
+        if item.isPhoto, let filename = item.filename {
+            image = try FolderMedia.photo(Storage.media.appendingPathComponent(filename), maxSize: 2560)
+        } else if let filename = item.filename {
             let asset = AVURLAsset(url: Storage.media.appendingPathComponent(filename))
             let duration = try await asset.load(.duration).seconds
             let generator = AVAssetImageGenerator(asset: asset)

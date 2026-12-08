@@ -1,10 +1,11 @@
-OpenWall for Windows — 1.4.0
+OpenWall for Windows — 2.0.1
 
 1. Extract the entire ZIP before opening the app.
 2. Double-click Start OpenWall.cmd beside this note.
    Or open the OpenWall folder, then double-click OpenWall.exe.
    Windows may hide .exe: choose the OpenWall file with Type = Application.
-3. Click a wallpaper to apply it, or use Import videos for your own files.
+3. Choose the suggested wallpaper folder or pick your own.
+4. Click a wallpaper to apply it, or use Import media to add photos and videos.
 
 Keep the OpenWall folder and all its files together. There is no installer.
 If the app asks for Microsoft Edge WebView2 Runtime, use its Microsoft download button.

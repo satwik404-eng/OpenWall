@@ -28,7 +28,7 @@ struct OpenWallApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Import Videos…") { Library.shared.chooseVideos() }.keyboardShortcut("o")
+                Button("Import Media…") { Library.shared.chooseMedia() }.keyboardShortcut("o")
             }
         }
         MenuBarExtra("OpenWall", systemImage: "mountain.2.fill") {

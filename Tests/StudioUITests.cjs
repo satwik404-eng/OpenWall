@@ -9,8 +9,8 @@ const fixture = {
   state: { videos: [], playlist: [], assignments: { main: 'aurora' }, playback: {}, manualPause: false, pauseOnBattery: true, pauseInFullScreen: true, speed: 1, motionFPS: 60, videoQuality: {}, shuffleEnabled: false },
   wallpapers: catalog.items.map(item => ({id:item.id,name:item.name,filename:null})),
   target: 'all', status: 'Wallpaper is live', paused: false, importing: false,
-  version: '2.0.0', sentAt: Date.now(), displays: [{ id: 'main', name: 'Display 1 · Main' }],
-  update: {status:'You’re up to date. OpenWall 2.0.0.',busy:false,progress:0,available:false,readyToInstall:false,buttonTitle:'Up to date'}
+  version: '2.0.1', suggestedFolder: 'C:\\Pictures\\OpenWall', sentAt: Date.now(), displays: [{ id: 'main', name: 'Display 1 · Main' }],
+  update: {status:'You’re up to date. OpenWall 2.0.1.',busy:false,progress:0,available:false,readyToInstall:false,buttonTitle:'Up to date'}
 };
 (async () => {
   const browser = await chromium.launch({headless:true,...(process.env.OPENWALL_CHROME?{executablePath:process.env.OPENWALL_CHROME}:{})});
@@ -33,6 +33,15 @@ const fixture = {
   await page.goto('https://app.openwall.local/index.html');
   const emit=async extra=>page.evaluate(value=>window.__emit(value),{...structuredClone(fixture),...extra});
   await emit();
+  const setup = page.getByRole('dialog', { name:'Choose your wallpaper folder' });
+  assert.equal(await setup.isVisible(), true);
+  await setup.getByRole('button', { name:'Choose Another Folder…' }).click();
+  assert.equal(await page.evaluate(()=>window.__commands.at(-1).command), 'chooseFolder');
+  await setup.getByRole('button', { name:'Use Default Folder' }).click();
+  assert.equal(await page.evaluate(()=>window.__commands.at(-1).command), 'defaultFolder');
+  fixture.state.mediaFolder = fixture.suggestedFolder;
+  await emit();
+  assert.equal(await setup.isHidden(), true);
   assert.equal(await page.locator('.feature').count(),12);
   assert.equal(await page.locator('.queue-row').count(),5);
   assert.equal(await page.locator('.collection').count(),4);
@@ -43,10 +52,20 @@ const fixture = {
   await page.locator('#search').fill('Northern');
   assert.equal(await page.locator('.card').count(),1);
   await page.locator('#search').fill('');
+  const photo = { id:'mountain', name:'Mountain photo', filename:'mountain.jpg', photo:true };
+  fixture.wallpapers.push(photo);
+  await emit();
+  await page.getByRole('navigation').getByRole('button', { name:'My media' }).click();
+  assert.equal(await page.locator('.card').count(), 1);
+  await page.getByRole('button', { name:'Apply Mountain photo' }).click();
+  assert.deepEqual(await page.evaluate(()=>window.__commands.at(-1)), {command:'apply',id:'mountain'});
+  await emit({state:{...fixture.state,assignments:{main:'mountain'}}});
+  assert.equal(await page.locator('.quality-control').count(), 0);
+  await page.getByRole('navigation').getByRole('button', { name:'Discover' }).click();
   const output=process.env.OPENWALL_UI_OUTPUT||path.join(root,'.logs/studio-windows.png');
   fs.mkdirSync(path.dirname(output),{recursive:true});
   await page.screenshot({path:output,fullPage:true});
-  const available={...fixture.update,status:'OpenWall 2.0.1 is available. Would you like to download it?',available:true,availableVersion:'2.0.1',buttonTitle:'Update Available'};
+  const available={...fixture.update,status:'OpenWall 2.0.2 is available. Would you like to download it?',available:true,availableVersion:'2.0.2',buttonTitle:'Update Available'};
   await emit({update:available});
   assert.equal(await page.locator('#updatePrompt').isVisible(),true);
   assert.equal(await page.locator('#updateButton').isEnabled(),true);
@@ -62,12 +81,15 @@ const fixture = {
   assert.equal(await page.evaluate(()=>window.__commands.at(-1).command),'installUpdate');
   await page.locator('#nav button[data-page="Settings"]').click();
   assert.match(await page.locator('.settings').innerText(),/5 hours/);
+  assert.equal(await page.locator('.folder-path').textContent(),fixture.suggestedFolder);
+  await page.getByRole('button', { name:'Check for New Media' }).click();
+  assert.equal(await page.evaluate(()=>window.__commands.at(-1).command),'refreshFolder');
   assert.match(await page.locator('.settings').innerText(),/Restart and install/);
   assert.equal(await page.locator('#notice').isHidden(),true);
   await page.setViewportSize({width:940,height:720});
   const overflow=await page.evaluate(()=>({horizontal:document.documentElement.scrollWidth>innerWidth,player:document.querySelector('.player').getBoundingClientRect().right>innerWidth}));
   assert.deepEqual(overflow,{horizontal:false,player:false});
   assert.deepEqual(errors,[]);
-  console.log('PASS: studio UI, wallpaper navigation/shuffle dispatch, search, update prompt/download/disabled/restart states, settings, minimum-width layout and no JS errors');
+  console.log('PASS: folder setup, photo controls, studio UI, wallpaper navigation/shuffle dispatch, search, update prompt/download/disabled/restart states, settings, minimum-width layout and no JS errors');
   await browser.close();
 })().catch(error=>{console.error(error);process.exit(1);});

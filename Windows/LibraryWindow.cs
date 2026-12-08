@@ -21,6 +21,10 @@ internal sealed class LibraryWindow : Form {
     private CoreWebView2Environment? environment;
     private bool quitting, sleeping, locked, ready, importing;
     private string target = "all";
+    private string? folderIssue;
+    private long nextFolderScan;
+    private bool folderScanning;
+    private readonly Dictionary<string, string> failedFolderImports = new(StringComparer.OrdinalIgnoreCase);
     private bool onBattery, fullScreen;
     private string Media => Path.Combine(root, "Media");
     private string[] Connected => Screen.AllScreens.Select(s => s.DeviceName).ToArray();
@@ -121,9 +125,9 @@ internal sealed class LibraryWindow : Form {
         model.Checkpoint(); model.Anchor(Connected);
         browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new {
             state = model.State, wallpapers = model.Wallpapers.Select(w => new {
-                w.Id, w.Name, w.Filename, w.PixelWidth, w.PixelHeight, qualityBusy = qualityJobs.ContainsKey(w.Id), thumbnail = thumbnails.Name(w.Id), thumbnailRevision = thumbnails.Revision(w.Id)
+                w.Id, w.Name, w.Filename, w.Photo, w.PixelWidth, w.PixelHeight, qualityBusy = qualityJobs.ContainsKey(w.Id), thumbnail = thumbnails.Name(w.Id), thumbnailRevision = thumbnails.Revision(w.Id)
             }), target, status = Status,
-            paused = model.Paused, importing, version = UpdateService.CurrentVersion, update = updater.Snapshot,
+            paused = model.Paused, importing, folderIssue, suggestedFolder = FolderMedia.SuggestedFolder, version = UpdateService.CurrentVersion, update = updater.Snapshot,
             sentAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             displays = Screen.AllScreens.Select((s, i) => new { id = s.DeviceName, name = "Display " + (i + 1) + (s.Primary ? " · Main" : "") })
         }, PlaylistModel.Json));
@@ -143,7 +147,7 @@ internal sealed class LibraryWindow : Form {
         .Where(p => p.Value > 0 && Guid.TryParse(p.Key, out _)).Select(p => VideoQualityPolicy.CopyName(p.Key, p.Value))
         .Concat(desktops.Values.Select(w => w.QualityFilename).OfType<string>()).ToHashSet();
     private async Task RefreshVideoDimensions() {
-        foreach (var item in model.State.Videos.ToArray()) {
+        foreach (var item in model.State.Videos.Where(item => item.IsVideo).ToArray()) {
             try {
                 var updated = await VideoQualityCache.Probe(item, Media);
                 int index = model.State.Videos.FindIndex(w => w.Id == item.Id);
@@ -189,8 +193,13 @@ internal sealed class LibraryWindow : Form {
             string Arg(string name) => data.ValueKind == JsonValueKind.Object && data.TryGetProperty(name, out var property) ? property.ToString() : "";
             model.Checkpoint();
             switch (command) {
-            case "ready": ready = true; _ = RefreshVideoDimensions(); break;
-            case "import": await ImportVideos(); break;
+            case "ready":
+                ready = true; _ = RefreshVideoDimensions(); _ = RestorePhotoThumbnails(); _ = ScanFolder();
+                break;
+            case "import": ChooseMedia(); break;
+            case "defaultFolder": SetFolder(FolderMedia.SuggestedFolder, create: true); break;
+            case "chooseFolder": ChooseFolder(); break;
+            case "refreshFolder": _ = ScanFolder(retry: true); break;
             case "apply": model.Apply(Arg("id"), Targets); break;
             case "add": model.Add(Arg("id")); break;
             case "addAll": foreach (var item in model.Wallpapers) model.Add(item.Id); break;
@@ -213,7 +222,7 @@ internal sealed class LibraryWindow : Form {
                 break;
             case "videoQuality":
                 var qualityItem = model.State.Videos.FirstOrDefault(w => w.Id == Arg("id"));
-                if (qualityItem is not null && int.TryParse(Arg("value"), out var height) && VideoQualityPolicy.Options(qualityItem.PixelWidth, qualityItem.PixelHeight).Contains(height)) {
+                if (qualityItem?.IsVideo == true && int.TryParse(Arg("value"), out var height) && VideoQualityPolicy.Options(qualityItem.PixelWidth, qualityItem.PixelHeight).Contains(height)) {
                     if (qualityJobs.Remove(qualityItem.Id, out var previousJob)) previousJob.Cancel();
                     model.State.VideoQuality[qualityItem.Id] = height; QueueQuality(qualityItem);
                 }
@@ -241,20 +250,128 @@ internal sealed class LibraryWindow : Form {
         }
     }
 
-    private async Task ImportVideos() {
-        using var picker = new OpenFileDialog { Title = "Import video wallpapers", Multiselect = true,
-            Filter = "Video files|*.mp4;*.webm;*.m4v;*.mov|All files|*.*" };
-        if (picker.ShowDialog(this) != DialogResult.OK) return;
-        importing = true; SendState();
+    private async Task RestorePhotoThumbnails() {
+        bool changed = false;
+        foreach (var photo in model.State.Videos.Where(item => item.Photo && item.Filename is not null).ToArray()) {
+            if (quitting) return;
+            if (photo.Filename != Path.GetFileName(photo.Filename) || thumbnails.Name(photo.Id) is not null) continue;
+            try {
+                await Task.Run(() => FolderMedia.RestorePreview(Path.Combine(Media, photo.Filename!), thumbnails, photo.Id));
+                if (!model.State.Videos.Any(item => item.Id == photo.Id)) thumbnails.Remove(photo.Id);
+                else changed = true;
+            } catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.ExternalException) { }
+        }
+        if (changed && !quitting) SendState();
+    }
+
+    private void ChooseFolder() {
+        if (folderScanning) return;
+        using var picker = new FolderBrowserDialog {
+            Description = "Choose your wallpaper folder",
+            UseDescriptionForTitle = true,
+            SelectedPath = model.State.MediaFolder ?? FolderMedia.SuggestedFolder
+        };
+        if (picker.ShowDialog(this) == DialogResult.OK) SetFolder(picker.SelectedPath);
+    }
+
+    private void SetFolder(string path, bool create = false) {
+        if (folderScanning) return;
+        var previous = model.State.MediaFolder;
         try {
-            foreach (var source in picker.FileNames) {
-                var id = Guid.NewGuid().ToString("N"); var name = id + Path.GetExtension(source).ToLowerInvariant();
-                await Task.Run(() => File.Copy(source, Path.Combine(Media, name)));
-                var item = new Wallpaper(id, Path.GetFileNameWithoutExtension(source), name);
-                try { item = await VideoQualityCache.Probe(item, Media); } catch { }
-                model.State.Videos.Add(item);
+            if (create) Directory.CreateDirectory(path);
+            var folder = FolderMedia.CheckFolder(path, root);
+            _ = Directory.EnumerateFileSystemEntries(folder).FirstOrDefault();
+            model.State.MediaFolder = folder;
+            model.Save();
+            failedFolderImports.Clear();
+            _ = ScanFolder();
+        } catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
+            model.State.MediaFolder = previous;
+            folderIssue = "Could not use the wallpaper folder: " + error.Message;
+            SendState();
+        }
+    }
+
+    private void ChooseMedia() {
+        if (folderScanning || model.State.MediaFolder is not { } folder) return;
+        using var picker = new OpenFileDialog {
+            Title = "Import photo and video wallpapers", Multiselect = true, Filter = FolderMedia.PickerFilter,
+            InitialDirectory = folder
+        };
+        if (picker.ShowDialog(this) == DialogResult.OK) _ = ScanFolder(selected: picker.FileNames);
+    }
+
+    private async Task ScanFolder(bool retry = false, string[]? selected = null) {
+        if (folderScanning || quitting || model.State.MediaFolder is not { } directory) return;
+        if (retry) failedFolderImports.Clear();
+        folderScanning = true;
+        var originalIssue = folderIssue;
+        var errors = new List<string>();
+        bool changed = false;
+        if (selected is not null) { importing = true; SendState(); }
+        try {
+            var items = await Task.Run(() => FolderMedia.List(FolderMedia.CheckFolder(directory, root)));
+            folderIssue = null;
+            var queue = new List<FolderMedia>();
+            var requested = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in selected ?? []) {
+                try {
+                    var item = await Task.Run(() => FolderMedia.Stage(path, directory));
+                    if (requested.Add(item.Path)) queue.Add(item);
+                } catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
+                    errors.Add(Path.GetFileName(path) + ": " + error.Message);
+                }
             }
-        } finally { importing = false; }
+            queue.AddRange(items.Where(item => !requested.Contains(item.Path)));
+            foreach (var source in queue) {
+                if (quitting) break;
+                if (model.State.FolderImports.GetValueOrDefault(source.Path) == source.Stamp) continue;
+                bool manual = requested.Contains(source.Path);
+                if (!manual && (failedFolderImports.GetValueOrDefault(source.Path) == source.Stamp ||
+                    DateTime.UtcNow - File.GetLastWriteTimeUtc(source.Path) < TimeSpan.FromSeconds(2))) continue;
+                var id = Guid.NewGuid().ToString("N");
+                var filename = id + (source.IsPhoto ? ".jpg" : Path.GetExtension(source.Path).ToLowerInvariant());
+                var destination = Path.Combine(Media, filename);
+                try {
+                    var item = new Wallpaper(id, Path.GetFileNameWithoutExtension(source.Path), filename, Photo: source.IsPhoto);
+                    if (source.IsPhoto) await Task.Run(() => source.SavePhoto(destination, thumbnails, id));
+                    else {
+                        await Task.Run(() => File.Copy(source.Path, destination));
+                        try { item = await VideoQualityCache.Probe(item, Media); } catch { /* WebView2 may still play this codec. */ }
+                    }
+                    if (quitting || FolderMedia.Read(source.Path)?.Stamp != source.Stamp)
+                        throw new IOException("The file changed during import. OpenWall will retry when it settles.");
+                    var previous = model.State.FolderImports.GetValueOrDefault(source.Path);
+                    model.State.Videos.Add(item);
+                    model.State.FolderImports[source.Path] = source.Stamp;
+                    try { model.Save(); }
+                    catch {
+                        model.State.Videos.Remove(item);
+                        if (previous is null) model.State.FolderImports.Remove(source.Path);
+                        else model.State.FolderImports[source.Path] = previous;
+                        throw;
+                    }
+                    failedFolderImports.Remove(source.Path);
+                    changed = true;
+                } catch (Exception error) {
+                    try { File.Delete(destination); thumbnails.Remove(id); }
+                    catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+                    failedFolderImports[source.Path] = source.Stamp;
+                    if (manual || retry) errors.Add(Path.GetFileName(source.Path) + ": " + error.Message);
+                }
+            }
+        } catch (Exception error) when (error is IOException or UnauthorizedAccessException) {
+            folderIssue = "Wallpaper folder unavailable. Check that it is connected, or choose another folder.";
+            if (selected is not null || retry) errors.Add(error.Message);
+        } finally {
+            importing = false;
+            folderScanning = false;
+            nextFolderScan = Environment.TickCount64 + 10_000;
+            if (!quitting) {
+                if (changed || originalIssue != folderIssue || selected is not null || retry) SendState();
+                if (errors.Count > 0) Notice(string.Join(Environment.NewLine, errors));
+            }
+        }
     }
 
     private async Task SetLockImage() {
@@ -312,6 +429,7 @@ internal sealed class LibraryWindow : Form {
 
     private async Task Poll() {
         if (quitting || !ready || !await gate.WaitAsync(0)) return;
+        if (Environment.TickCount64 >= nextFolderScan) _ = ScanFolder();
         try {
             var previousStatus = Status;
             UpdatePause();

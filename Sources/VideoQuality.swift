@@ -14,7 +14,7 @@ enum VideoQuality {
         Storage.root.appendingPathComponent("VideoQuality").appendingPathComponent("\(UUID(uuidString: id) != nil ? id : "invalid")-\(levels.contains(height) ? height : 0).mov")
     }
     static func playbackURL(_ item: Wallpaper, quality: Int) -> URL? {
-        guard let filename = item.filename else { return nil }
+        guard item.isVideo, let filename = item.filename else { return nil }
         let source = Storage.media.appendingPathComponent(filename)
         guard quality > 0, let w = item.pixelWidth, let h = item.pixelHeight, quality < min(w, h) else { return source }
         let copy = path(id: item.id, height: quality)
@@ -99,7 +99,7 @@ actor VideoQualityCache {
         return selectedQualityOptions.contains(saved) ? saved : selectedQualityOptions.last ?? 0
     }
     func refreshVideoDimensions() async {
-        for item in state.videos where item.pixelWidth == nil || item.pixelHeight == nil {
+        for item in state.videos where item.isVideo && (item.pixelWidth == nil || item.pixelHeight == nil) {
             guard let filename = item.filename,
                   let size = try? await VideoQuality.dimensions(Storage.media.appendingPathComponent(filename)),
                   size.0 > 0, size.1 > 0,

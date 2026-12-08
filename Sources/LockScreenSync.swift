@@ -56,7 +56,13 @@ import Observation
                 try NativeLockScreenStore.current.backupIfNeeded()
                 let poster = try await LockScreenRenderer.poster(for: item)
                 try Task.checkCancellation()
-                if onBattery || ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26 {
+                if item.isPhoto {
+                    if NativeLockScreenStore.current.isActive { try await NativeLockScreenStore.current.restore() }
+                    try Task.checkCancellation()
+                    try self.applyStill(poster, screen: mainScreen)
+                    self.lastApplied = nil
+                    self.status = "Photo wallpaper prepared"
+                } else if onBattery || ProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26 {
                     try self.applyStill(poster, screen: mainScreen)
                     self.status = onBattery ? "Matching thumbnail on battery" : "Matching thumbnail · live requires macOS 26+"
                 } else {

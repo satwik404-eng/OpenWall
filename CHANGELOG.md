@@ -21,6 +21,15 @@ See VALIDATION.md for the exact verification boundary. Native desktop playback, 
 
 # Changelog
 
+## 2.0.1 — Photo wallpapers and a dedicated media folder
+
+- Use local photos as still wallpapers on macOS and Windows, with thumbnails,
+  per-display assignment, playlists and bundled screen-saver rendering.
+- Choose `Pictures/OpenWall` or a folder of your own on first launch after updating.
+  OpenWall checks it automatically for new photos and videos.
+- Change the folder or request an immediate scan in Settings. Existing imports,
+  playlists and assignments carry over. The original files stay in place.
+
 ## 1.4.0 — Frame rate and video quality
 
 - Choose 60 or 120 fps for the Motion collection; retain 24 fps as a lower-power option. Screen savers read the same preference.

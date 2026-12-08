@@ -42,15 +42,34 @@ struct LibraryView: View {
         }
         .frame(minWidth: 940, minHeight: 720)
         .preferredColorScheme(.dark).environment(\.colorScheme, .dark).foregroundStyle(.white).tint(accent)
+        .task { if library.state.mediaFolder == nil { library.showFolderSetup = true } }
+        .sheet(isPresented: $library.showFolderSetup) { folderSetup }
         .alert("OpenWall", isPresented: Binding(get: { library.notice != nil }, set: { if !$0 { library.notice = nil } })) {
             Button("OK") { library.notice = nil }
         } message: { Text(library.notice ?? "") }
+    }
+
+    private var folderSetup: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Choose your wallpaper folder").font(.title2.bold())
+            Text("OpenWall automatically imports supported photos and videos from this folder.")
+            Text(FolderMedia.suggestedFolder.path).font(.callout.monospaced()).foregroundStyle(.secondary)
+                .textSelection(.enabled)
+            if let issue = library.folderIssue { Text(issue).font(.callout).foregroundStyle(.secondary) }
+            HStack {
+                Button("Later") { library.showFolderSetup = false }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Choose Another Folder…") { library.chooseFolder() }
+                Button("Use Default Folder") { library.useFolder(FolderMedia.suggestedFolder, create: true) }
+                    .keyboardShortcut(.defaultAction)
+            }
+        }.padding(24).frame(width: 510)
     }
 }
 
 private struct StudioNavigation: View {
     @Bindable var library: Library
-    private let tabs = [("Discover", "All wallpapers"), ("Motion", "Motion collection"), ("My videos", "My videos"), ("Playlist", "Playlist"), ("Settings", "Settings")]
+    private let tabs = [("Discover", "All wallpapers"), ("Motion", "Motion collection"), ("My media", "My media"), ("Playlist", "Playlist"), ("Settings", "Settings")]
     var body: some View {
         HStack(spacing: 18) {
             HStack(spacing: 8) { Image(systemName: "mountain.2.fill").foregroundStyle(accent); Text("OpenWall").fontWeight(.semibold) }
@@ -68,8 +87,8 @@ private struct StudioNavigation: View {
             }.padding(5).background(.black.opacity(0.30), in: Capsule())
                 .overlay { Capsule().stroke(.white.opacity(0.15)) }
             Spacer(minLength: 0)
-            Button { library.chooseVideos() } label: {
-                Label(library.importing ? "Importing…" : "Import videos", systemImage: "plus")
+            Button { library.chooseMedia() } label: {
+                Label(library.importing ? "Importing…" : "Import media", systemImage: "plus")
                     .font(.system(size: 11, weight: .medium)).padding(.horizontal, 14).padding(.vertical, 11)
                     .background(.white.opacity(0.06), in: Capsule()).overlay { Capsule().stroke(.white.opacity(0.12)) }
             }.buttonStyle(.plain).disabled(library.importing)
@@ -83,7 +102,7 @@ private struct StudioSearch: View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search wallpapers, moods, videos…", text: $library.search).textFieldStyle(.plain)
+                TextField("Search wallpapers, moods, photos and videos…", text: $library.search).textFieldStyle(.plain)
             }.font(.system(size: 11)).padding(11).frame(width: 275)
                 .background(.white.opacity(0.025), in: Capsule()).overlay { Capsule().stroke(.white.opacity(0.13)) }
             Spacer()
@@ -119,7 +138,7 @@ private struct StudioDiscovery: View {
                         Spacer()
                     }
                     if library.filtered.isEmpty {
-                        ContentUnavailableView("Your next view starts here", systemImage: "film", description: Text("Import a video or try another search."))
+                        ContentUnavailableView("Your next view starts here", systemImage: "film", description: Text("Import a photo or video, or try another search."))
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 185), spacing: 16)], spacing: 16) {
                             ForEach(library.filtered) { item in
@@ -156,7 +175,7 @@ private struct StudioFeature: View {
                 WallpaperPreview(item: item)
                 LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
                 VStack(alignment: .leading, spacing: 7) {
-                    Text(item.isVideo ? "YOUR VIDEO" : "ORIGINAL MOTION").font(.system(size: 8, weight: .medium)).tracking(1.4).foregroundStyle(.white.opacity(0.65))
+                    Text(item.isPhoto ? "YOUR PHOTO" : item.isVideo ? "YOUR VIDEO" : "ORIGINAL MOTION").font(.system(size: 8, weight: .medium)).tracking(1.4).foregroundStyle(.white.opacity(0.65))
                     Text(item.name).font(.system(size: 17, weight: .medium, design: .rounded)).lineLimit(2)
                     if active { Label("Playing", systemImage: "waveform").font(.system(size: 9)).foregroundStyle(accent) }
                 }.padding(18)
@@ -182,7 +201,7 @@ private struct StudioQueue: View {
                             WallpaperPreview(item: item).frame(width: 42, height: 42).clipShape(RoundedRectangle(cornerRadius: 11))
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.name).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                                Text(item.isVideo ? "Imported video" : "Motion collection").font(.system(size: 9)).foregroundStyle(.secondary)
+                                Text(item.isPhoto ? "Imported photo" : item.isVideo ? "Imported video" : "Motion collection").font(.system(size: 9)).foregroundStyle(.secondary)
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(.plain)
@@ -198,7 +217,7 @@ private struct StudioQueue: View {
 
 private struct StudioCollections: View {
     let library: Library
-    private let links = [("Motion collection", "89 original worlds", "sparkles"), ("My videos", "Your imported films", "film"), ("Playlist", "Your personal rotation", "list.bullet"), ("Settings", "Make it yours", "slider.horizontal.3")]
+    private let links = [("Motion collection", "89 original worlds", "sparkles"), ("My media", "Your photos and videos", "photo.on.rectangle"), ("Playlist", "Your personal rotation", "list.bullet"), ("Settings", "Make it yours", "slider.horizontal.3")]
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             Text("Your collections").font(.system(size: 18, weight: .semibold))
@@ -217,7 +236,7 @@ private struct StudioCollections: View {
                 }
             }
             Divider().overlay(.white.opacity(0.03))
-            HStack { Image(systemName: "internaldrive").foregroundStyle(accent); Text("Your videos stay on your device.").font(.system(size: 10)).foregroundStyle(.secondary) }
+            HStack { Image(systemName: "internaldrive").foregroundStyle(accent); Text("Your media stays on your device.").font(.system(size: 10)).foregroundStyle(.secondary) }
             Button { Task { await UpdateManager.shared.download() } } label: {
                 HStack { Text("OpenWall \(UpdateManager.currentVersion)"); Spacer(); Text(UpdateManager.shared.buttonTitle); Image(systemName: "arrow.down.circle") }
                     .font(.system(size: 10)).foregroundStyle(.white.opacity(0.65))
@@ -239,7 +258,7 @@ private struct StudioTransport: View {
             WallpaperPreview(item: library.selected).frame(width: 44, height: 44).clipShape(Circle())
             VStack(alignment: .leading, spacing: 4) {
                 Text(library.selected.name).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                Text(library.selected.isVideo ? "Your library" : "Original motion").font(.system(size: 9)).foregroundStyle(.secondary)
+                Text(library.selected.isImported ? "Your library" : "Original motion").font(.system(size: 9)).foregroundStyle(.secondary)
             }.frame(width: 135, alignment: .leading)
             Spacer(minLength: 8)
             Button { library.setShuffle(!library.state.shuffleEnabled) } label: {

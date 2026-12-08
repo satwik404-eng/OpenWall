@@ -4,30 +4,34 @@ import AVKit
 
 struct WallpaperPreview: View {
     let item: Wallpaper
-    @State private var thumbnail: NSImage?
+    private var thumbnail = State<NSImage?>(wrappedValue: nil)
     var body: some View {
         Group {
-        if item.isVideo {
-            if let image = thumbnail {
+        if item.isImported {
+            if let image = thumbnail.wrappedValue {
                 GeometryReader { geometry in
                     Image(nsImage: image).resizable().scaledToFill().frame(width: geometry.size.width, height: geometry.size.height).clipped()
                 }
             } else {
-                ZStack { Color.black; Image(systemName: "film").font(.largeTitle).foregroundStyle(.secondary) }
+                ZStack { Color.black; Image(systemName: item.isPhoto ? "photo" : "film").font(.largeTitle).foregroundStyle(.secondary) }
             }
         } else { MotionArtwork(preset: item.id) }
         }
         .task(id: item.id) {
-            guard item.isVideo, let filename = item.filename else { return }
+            guard item.isImported, let filename = item.filename else { return }
             let path = Storage.thumbnails.appendingPathComponent(item.id + ".jpg")
-            if let saved = NSImage(contentsOf: path) { thumbnail = saved; return }
+            if let saved = NSImage(contentsOf: path) { thumbnail.wrappedValue = saved; return }
+            if item.isPhoto {
+                thumbnail.wrappedValue = NSImage(contentsOf: Storage.media.appendingPathComponent(filename))
+                return
+            }
             let generator = AVAssetImageGenerator(asset: AVURLAsset(url: Storage.media.appendingPathComponent(filename)))
             generator.appliesPreferredTrackTransform = true; generator.maximumSize = CGSize(width: 720, height: 450)
             if let frame = try? await generator.image(at: .zero) {
                 let bitmap = NSBitmapImageRep(cgImage: frame.image)
                 if let data = bitmap.representation(using: .jpeg, properties: [.compressionFactor: 0.8]) {
                     try? Storage.prepare(); try? data.write(to: path, options: .atomic)
-                    thumbnail = NSImage(data: data)
+                    thumbnail.wrappedValue = NSImage(data: data)
                 }
             }
         }
@@ -54,7 +58,7 @@ struct WallpaperCard: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                        Text(item.isVideo ? "LOCAL · VIDEO" : "ORIGINAL · MOTION").font(.system(size: 8, weight: .medium)).tracking(1).foregroundStyle(.secondary)
+                        Text(item.isPhoto ? "LOCAL · PHOTO" : item.isVideo ? "LOCAL · VIDEO" : "ORIGINAL · MOTION").font(.system(size: 8, weight: .medium)).tracking(1).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 0)
                     if selected { Circle().fill(accent).frame(width: 5, height: 5) }
@@ -67,7 +71,7 @@ struct WallpaperCard: View {
         }.padding(8)
         .background(selected ? .white.opacity(0.045) : .clear, in: RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).stroke(selected ? accent.opacity(0.7) : .white.opacity(0.07), lineWidth: 1) }
-        .contextMenu { if item.isVideo { Button("Remove from OpenWall", role: .destructive, action: remove) } }
+        .contextMenu { if item.isImported { Button("Remove from OpenWall", role: .destructive, action: remove) } }
     }
 }
 

@@ -45,9 +45,32 @@ working downloads. No separate database, account or paid release server is requi
 Click any wallpaper card to apply it immediately to the selected displays.
 There is no second **Set wallpaper** step. **Add to playlist** is a separate action.
 
+## Use a folder for photos and videos
+
+On your first launch after updating to v2.0.1, choose **Use Default Folder**
+(`Pictures/OpenWall`), **Choose Another Folder**, or **Later**. You can change
+the folder or check it immediately in **Settings → Wallpaper folder**.
+
+OpenWall checks the folder at launch and about every ten seconds while running.
+Put supported files in the top level of the folder, or choose **Import media**
+to select files. OpenWall puts selections from elsewhere into the chosen folder
+and keeps local playback copies. Photos and videos appear under **My media**
+and can both be applied to individual displays or added to playlists.
+
+Both platforms support JPEG, PNG, BMP and TIFF photos. macOS additionally
+supports HEIC/HEIF and WebP. OpenWall uses still photos and prepares
+aspect-fill playback images up to 5,120 pixels on the long edge. Video playback
+depends on your system codecs. Existing imports and playlists carry over.
+
+Switching folders changes where OpenWall looks for new files. Imported copies
+remain available if the source is moved or disconnected. Removing a card
+removes its playback copy and leaves the original alone. The same unchanged
+source is only picked up once. To re-import a removed file, rename it in the
+folder or add a new copy. A modified source is treated as a new import.
+
 The Motion collection includes **89 original wallpapers made from code**. The original nine remain:
 Northern lights, Afterglow, Deep current, Ember glow, Amethyst drift, Glacier light,
-Solar tide, Midnight silk, and Rosewater. You can also import your own video files.
+Solar tide, Midnight silk, and Rosewater. You can also import your own photos and videos.
 
 Version 1.3 adds **10 distinct motion styles × 8 palettes = 80 new wallpapers**:
 Silk ribbons, Orbital rings, Luminous bloom, Contour flow, Prism drift, Neon rain,
@@ -166,7 +189,7 @@ install 2.0 once. Your existing `%LOCALAPPDATA%\OpenWall\Media` and `library.jso
 stay in place. OpenWall does not guess at arbitrary old extracted folders or erase
 personal files you might have placed alongside a portable copy.
 
-The Windows app includes the motion collection, local video import, direct click to
+The Windows app includes the motion collection, local photo and video import, direct click to
 apply, per-display playlists, battery/full-screen/session-lock pause, and tray controls.
 Imported videos receive cached JPEG previews, including videos already in your
 library. Previews decode sequentially without playing audio and release the video
@@ -225,8 +248,8 @@ See THIRD-PARTY-NOTICES.txt in the Windows download for bundled runtime/SDK noti
 - Mac: ~/Library/Application Support/org.openwall.desktop/
 - Windows: %LOCALAPPDATA%\OpenWall\
 
-Imported videos are copied into the local library. Removing an import deletes the
-OpenWall copy and thumbnail, preserving the original. Public downloads contain only
+OpenWall keeps local playback copies and thumbnails. Removing an import deletes the
+OpenWall playback copy and thumbnail, preserving the original. Public downloads contain only
 OpenWall code and original art; personal media and paid wallpaper assets are excluded.
 
 Independent software, not affiliated with Wallper. No trial, account, payment, or

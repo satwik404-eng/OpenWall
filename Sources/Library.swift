@@ -10,7 +10,10 @@ struct Wallpaper: Codable, Identifiable, Equatable, Sendable {
     let filename: String?
     var pixelWidth: Int? = nil
     var pixelHeight: Int? = nil
-    var isVideo: Bool { filename != nil }
+    var photo: Bool? = nil
+    var isPhoto: Bool { photo == true }
+    var isVideo: Bool { filename != nil && !isPhoto }
+    var isImported: Bool { filename != nil }
     static let presets = MotionCatalog.shared.items.map { Wallpaper(id: $0.id, name: $0.name, filename: nil) }
 }
 
@@ -28,10 +31,13 @@ struct LibraryState: Codable {
     var motionFPS = 60
     var videoQuality: [String: Int] = [:]
 
+    var mediaFolder: String? = nil
+    var folderImports: [String: String] = [:]
+
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case videos, assignments, shuffleEnabled, manualPause, pauseOnBattery, pauseInFullScreen, liveLockScreen, playlist, playlistPlayback, speed, motionFPS, videoQuality
+        case videos, assignments, shuffleEnabled, manualPause, pauseOnBattery, pauseInFullScreen, liveLockScreen, playlist, playlistPlayback, speed, motionFPS, videoQuality, mediaFolder, folderImports
     }
     private enum LegacyKeys: String, CodingKey { case shuffleMinutes }
 
@@ -50,6 +56,8 @@ struct LibraryState: Codable {
         let fps = try values.decodeIfPresent(Int.self, forKey: .motionFPS) ?? 60
         motionFPS = [24, 60, 120].contains(fps) ? fps : 60
         videoQuality = try values.decodeIfPresent([String: Int].self, forKey: .videoQuality) ?? [:]
+        mediaFolder = try values.decodeIfPresent(String.self, forKey: .mediaFolder)
+        folderImports = try values.decodeIfPresent([String: String].self, forKey: .folderImports) ?? [:]
         if !values.contains(.playlist) {
             let legacy = try decoder.container(keyedBy: LegacyKeys.self)
             let minutes = try legacy.decodeIfPresent(Int.self, forKey: .shuffleMinutes) ?? 0
@@ -145,6 +153,10 @@ final class Library {
     var notice: String?
     var importing = false
     @ObservationIgnored var navigationOrders: [String: PlaybackOrder] = [:]
+    var showFolderSetup = false
+    var folderIssue: String?
+    @ObservationIgnored private var folderTimer: Timer?
+    @ObservationIgnored private var failedFolderImports: [String: String] = [:]
     var qualityBusy: Set<String> = []
     @ObservationIgnored var qualityJobs: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var qualityTokens: [String: UUID] = [:]
@@ -168,7 +180,7 @@ final class Library {
     var selected: Wallpaper { wallpapers.first { $0.id == selection } ?? Wallpaper.presets[0] }
     var filtered: [Wallpaper] {
         wallpapers.filter { item in
-            (section != "My videos" || item.isVideo) && (section != "Motion collection" || !item.isVideo)
+            (section != "My media" || item.isImported) && (section != "Motion collection" || !item.isImported)
             && (search.isEmpty || item.name.localizedCaseInsensitiveContains(search))
         }
     }
@@ -206,6 +218,10 @@ final class Library {
         restore()
         Task { await refreshVideoDimensions() }
         syncLockScreen()
+        refreshFolder()
+        folderTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshFolder() }
+        }
         let center = NSWorkspace.shared.notificationCenter
         for (name, locked) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
             tokens.append(DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
@@ -255,6 +271,8 @@ final class Library {
     }
 
     func stopMonitoring() {
+        folderTimer?.invalidate()
+        folderTimer = nil
         batteryTimer?.invalidate()
         fullScreenTimer?.invalidate()
         batteryTimer = nil
@@ -357,33 +375,137 @@ final class Library {
         } catch { notice = "Login setting could not be changed: \(error.localizedDescription)" }
     }
 
-    func chooseVideos() {
+    func chooseFolder() {
         let panel = NSOpenPanel()
-        panel.title = "Import your video wallpapers"
-        panel.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie]
-        panel.allowsMultipleSelection = true
-        panel.canChooseDirectories = false
-        guard panel.runModal() == .OK else { return }
-        importVideos(panel.urls)
+        panel.title = "Choose your wallpaper folder"
+        panel.prompt = "Use Folder"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.directoryURL = state.mediaFolder.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        if panel.runModal() == .OK, let folder = panel.url { useFolder(folder) }
     }
 
-    func importVideos(_ urls: [URL]) {
+    func useFolder(_ url: URL, create: Bool = false) {
         guard !importing else { return }
+        do {
+            if create { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+            let folder = try FolderMedia.folder(url)
+            _ = try FolderMedia.list(folder)
+            var updated = state
+            updated.mediaFolder = folder.path
+            try Storage.save(updated)
+            state = updated
+            showFolderSetup = false
+            failedFolderImports.removeAll()
+            refreshFolder()
+        } catch {
+            if showFolderSetup { folderIssue = error.localizedDescription }
+            else { notice = "Could not use the wallpaper folder: \(error.localizedDescription)" }
+        }
+    }
+
+    func chooseMedia() {
+        guard let folder = state.mediaFolder else { showFolderSetup = true; return }
+        let panel = NSOpenPanel()
+        panel.title = "Import photo and video wallpapers"
+        panel.allowedContentTypes = FolderMedia.photoTypes + [.movie, .mpeg4Movie, .quickTimeMovie]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.directoryURL = URL(fileURLWithPath: folder, isDirectory: true)
+        if panel.runModal() == .OK { refreshFolder(selected: panel.urls) }
+    }
+
+    func refreshFolder(retry: Bool = false, selected: [URL] = []) {
+        guard !importing, let path = state.mediaFolder else { return }
+        if retry { failedFolderImports.removeAll() }
+        let directory = URL(fileURLWithPath: path, isDirectory: true)
         importing = true
         Task {
+            defer { importing = false }
             var errors: [String] = []
-            for url in urls {
-                do {
-                    let imported = try await VideoImporter.importFile(url)
-                    state.videos.append(Wallpaper(id: imported.id, name: imported.name, filename: imported.filename))
-                    selection = imported.id
-                    await refreshVideoDimensions()
-                    save()
-                } catch { errors.append("\(url.lastPathComponent): \(error.localizedDescription)") }
+            do {
+                let items = try await Task.detached(priority: .utility) {
+                    try FolderMedia.list(directory)
+                }.value
+                folderIssue = nil
+                var explicit: Set<String> = []
+                var queue: [FolderMedia] = []
+                for url in selected {
+                    do {
+                        let item = try await Task.detached(priority: .userInitiated) { try FolderMedia.stage(url, in: directory) }.value
+                        explicit.insert(item.url.path)
+                        queue.append(item)
+                    } catch { errors.append("\(url.lastPathComponent): \(error.localizedDescription)") }
+                }
+                queue += items.filter { !explicit.contains($0.url.path) }
+                for source in queue {
+                    let key = source.url.path
+                    if state.folderImports[key] == source.stamp { continue }
+                    let requested = explicit.contains(key)
+                    if !requested, failedFolderImports[key] == source.stamp { continue }
+                    // Let a newly copied file settle before attempting an automatic import.
+                    if !requested, let modified = try? source.url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                       Date().timeIntervalSince(modified) < 2 { continue }
+                    do {
+                        let item = try await importFolderItem(source)
+                        var updated = state
+                        updated.videos.append(item)
+                        updated.folderImports[key] = source.stamp
+                        do { try Storage.save(updated) }
+                        catch {
+                            discardFolderItem(item)
+                            throw error
+                        }
+                        state = updated
+                        if requested { selection = item.id }
+                        failedFolderImports[key] = nil
+                    } catch {
+                        failedFolderImports[key] = source.stamp
+                        if requested || retry { errors.append("\(source.url.lastPathComponent): \(error.localizedDescription)") }
+                    }
+                }
+            } catch {
+                folderIssue = "Wallpaper folder unavailable. Check that it is connected, or choose another folder."
+                if !selected.isEmpty || retry { errors.append(error.localizedDescription) }
             }
-            importing = false
             if !errors.isEmpty { notice = errors.joined(separator: "\n") }
         }
+    }
+
+    private func importFolderItem(_ source: FolderMedia) async throws -> Wallpaper {
+        let item: Wallpaper
+        if FolderMedia.isPhoto(source.url) {
+            item = try await Task.detached(priority: .utility) {
+                let id = UUID().uuidString
+                let filename = id + ".jpg"
+                let image = try FolderMedia.photo(source.url, maxSize: 5120)
+                let preview = try FolderMedia.photo(source.url, maxSize: 720)
+                let imageData = try FolderMedia.jpeg(image)
+                let previewData = try FolderMedia.jpeg(preview)
+                try Storage.prepare()
+                let thumb = Storage.thumbnails.appendingPathComponent(filename)
+                try previewData.write(to: thumb, options: .atomic)
+                do { try imageData.write(to: Storage.media.appendingPathComponent(filename), options: .atomic) }
+                catch { try? FileManager.default.removeItem(at: thumb); throw error }
+                return Wallpaper(id: id, name: source.url.deletingPathExtension().lastPathComponent,
+                                 filename: filename, pixelWidth: image.width, pixelHeight: image.height, photo: true)
+            }.value
+        } else {
+            let video = try await VideoImporter.importFile(source.url)
+            let size = try? await VideoQuality.dimensions(Storage.media.appendingPathComponent(video.filename))
+            item = Wallpaper(id: video.id, name: video.name, filename: video.filename, pixelWidth: size?.0, pixelHeight: size?.1)
+        }
+        guard let after = try? FolderMedia(URL(fileURLWithPath: source.url.path)), after.stamp == source.stamp else {
+            discardFolderItem(item)
+            throw FolderMedia.error("The file changed during import. OpenWall will retry when it settles.")
+        }
+        return item
+    }
+
+    private func discardFolderItem(_ item: Wallpaper) {
+        if let filename = item.filename { try? FileManager.default.removeItem(at: Storage.media.appendingPathComponent(filename)) }
+        try? FileManager.default.removeItem(at: Storage.thumbnails.appendingPathComponent(item.id + ".jpg"))
     }
 
     func remove(_ item: Wallpaper) {

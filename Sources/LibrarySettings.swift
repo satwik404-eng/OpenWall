@@ -5,6 +5,20 @@ struct LibrarySettings: View {
     var body: some View {
         Form {
             Section("App updates") { UpdatePanel(updater: UpdateManager.shared) }
+            Section("Wallpaper folder") {
+                if let folder = library.state.mediaFolder {
+                    Text(folder).textSelection(.enabled)
+                    HStack {
+                        Button("Change Folder…") { library.chooseFolder() }.disabled(library.importing)
+                        Button("Check for New Media") { library.refreshFolder(retry: true) }.disabled(library.importing)
+                    }
+                    if let issue = library.folderIssue { Text(issue).font(.caption).foregroundStyle(.secondary) }
+                } else {
+                    Button("Set Up Wallpaper Folder…") { library.showFolderSetup = true }
+                }
+                Text("OpenWall scans the top level of this folder and keeps local copies of imported photos and videos.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Playback") {
                 Toggle("Pause in full screen", isOn: $library.state.pauseInFullScreen)
                     .onChange(of: library.state.pauseInFullScreen) { library.settingsChanged() }
@@ -38,7 +52,7 @@ struct LibrarySettings: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Install OpenWall screen saver…") { library.installScreenSaver() }
                 Button("Open Screen Saver settings") { library.openScreenSaverSettings() }
-                Text("Choose OpenWall in macOS Screen Saver settings once. It reads the current wallpaper from your local OpenWall library, including imported videos. Set Require password to Immediately in Lock Screen settings for a protected screen saver. The sign-in prompt and the screen saver are separate OS views.")
+                Text("Choose OpenWall in macOS Screen Saver settings once. It reads the current wallpaper from your local OpenWall library, including imported photos and videos. Set Require password to Immediately in Lock Screen settings for a protected screen saver. The sign-in prompt and the screen saver are separate OS views.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Your Mac") {
@@ -47,7 +61,7 @@ struct LibrarySettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Local by design") {
-                Text("No account, analytics, subscription, or cloud library. Update checks contact GitHub only when you ask. Imported videos are copied into OpenWall’s library; your original files stay where they are.")
+                Text("No account, analytics, subscription, or cloud library. Update checks contact GitHub only when you ask. Imported media is copied into OpenWall’s library; your original files stay where they are.")
                 Button("Show local library in Finder") { NSWorkspace.shared.open(Storage.root) }
                 Text("OpenWall 2.0.0 · MIT License\nIndependent software. Not affiliated with Wallper.").font(.caption).foregroundStyle(.secondary)
             }

@@ -61,7 +61,9 @@ internal sealed class WallpaperWindow : Form {
         await WebSurface.Configure(browser, environment, media);
         browser.CoreWebView2.WebMessageReceived += (_, e) => {
             using var message = System.Text.Json.JsonDocument.Parse(e.WebMessageAsJson);
-            if (message.RootElement.TryGetProperty("error", out var errorValue)) error("Could not play " + wallpaper.Name + ". Try an MP4/H.264 video supported by Windows.");
+            if (message.RootElement.TryGetProperty("error", out var errorValue))
+                error(wallpaper.Photo ? "Could not display photo: " + wallpaper.Name
+                    : "Could not play " + wallpaper.Name + ". Try an MP4/H.264 video supported by Windows.");
         };
         var ready = new TaskCompletionSource();
         browser.CoreWebView2.NavigationCompleted += (_, e) => {
@@ -71,7 +73,7 @@ internal sealed class WallpaperWindow : Form {
         browser.Source = new Uri("https://app.openwall.local/wallpaper.html");
         await ready.Task.WaitAsync(TimeSpan.FromSeconds(20));
         await browser.ExecuteScriptAsync("initializeWallpaper(" + System.Text.Json.JsonSerializer.Serialize(new {
-            id = wallpaper.Id, filename = qualityFilename ?? wallpaper.Filename, qualityCopy = qualityFilename is not null, paused, speed, motionFPS
+            id = wallpaper.Id, photo = wallpaper.Photo, filename = qualityFilename ?? wallpaper.Filename, qualityCopy = qualityFilename is not null, paused, speed, motionFPS
         }) + ")");
         lastPaused = paused; lastSpeed = speed; lastFPS = motionFPS;
     }

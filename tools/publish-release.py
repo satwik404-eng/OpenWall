@@ -20,7 +20,7 @@ REQUIRED = {
     'OpenWall-Windows-x64-Setup.exe': ('windows', 'x64'),
     'OpenWall-Windows-arm64-Setup.exe': ('windows', 'arm64'),
 }
-NOTES = 'A new dark studio interface, previous/next wallpaper controls, shuffle, and an in-app updater with silent offline checks, reconnect refresh and a five-hour update cycle.'
+NOTES = 'Photo wallpapers and a dedicated folder that automatically imports photos and videos.'
 
 
 def api(path, method='GET', data=None, raw=False):
@@ -121,7 +121,7 @@ def main():
         release = api('/releases/tags/' + tag)
     except urllib.error.HTTPError as error:
         if error.code != 404 or args.index_tag: raise
-        release = api('/releases', 'POST', {'tag_name': tag, 'target_commitish': os.environ.get('GITHUB_SHA', 'main'), 'name': 'OpenWall ' + version + ' — Studio UI & In-app Updater', 'body': Path('packaging/RELEASE-NOTES.md').read_text(), 'draft': True, 'prerelease': False})
+        release = api('/releases', 'POST', {'tag_name': tag, 'target_commitish': os.environ.get('GITHUB_SHA', 'main'), 'name': 'OpenWall ' + version + ' — Photo Wallpapers & Media Folder', 'body': Path('packaging/RELEASE-NOTES.md').read_text(), 'draft': True, 'prerelease': False})
     if args.index_tag:
         # Index only a complete newest stable release; never prune on a partial upload.
         assert not release['draft'] and not release['prerelease']
