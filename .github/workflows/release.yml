@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
     paths: ['Sources/**', 'Windows/**', 'Windows.Tests/**', 'Tests/**', 'Shared/**', 'Resources/**', 'ScreenSaver/**', 'packaging/**', 'tools/**', 'build.command', 'test.command', 'version.txt', '.github/workflows/**']
+  pull_request:
+    paths: ['Windows/**', 'Windows.Tests/**', 'Tests/**', 'Shared/**', 'packaging/windows-installer.nsi', 'tools/check-version.py', 'version.txt', '.github/workflows/release.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,6 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   macos:
+    if: github.event_name != 'pull_request'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -76,13 +79,23 @@ jobs:
           $version = (Get-Content version.txt -Raw).Trim()
           & $nsis "/DVERSION=$version" "/DPAYLOAD=$pwd\publish" "/DOUTFILE=$pwd\release\OpenWall-Windows-${{ matrix.arch }}-Setup.exe" packaging/windows-installer.nsi
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
-      - name: Verify in-place installer replacement and library preservation
+      - name: Verify installer startup registration and library preservation
         if: matrix.arch == 'x64'
         shell: pwsh
         run: |
           $installer = Join-Path $pwd 'release/OpenWall-Windows-x64-Setup.exe'
           $first = Start-Process $installer -ArgumentList '/S' -Wait -PassThru
           if ($first.ExitCode -ne 0) { throw 'First installation failed' }
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs/OpenWall'
+          $startupLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'OpenWall.lnk'
+          $shell = New-Object -ComObject WScript.Shell
+          function Assert-StartupShortcut {
+            if (!(Test-Path -LiteralPath $startupLink)) { throw 'OpenWall startup shortcut missing' }
+            if ($shell.CreateShortcut($startupLink).TargetPath -ne (Join-Path $installed 'OpenWall.exe')) {
+              throw 'OpenWall startup shortcut points outside the installed app'
+            }
+          }
+          Assert-StartupShortcut
           $root = Join-Path $env:LOCALAPPDATA 'OpenWall'
           $media = Join-Path $root 'Media'
           New-Item -ItemType Directory -Force $media | Out-Null
@@ -91,21 +104,27 @@ jobs:
           '{"videos":["keep-imported.mp4"],"playlist":["keep"]}' | Set-Content $library
           $before = (Get-FileHash (Join-Path $media 'keep-imported.mp4')).Hash
           $beforeLibrary = (Get-FileHash $library).Hash
-          $installed = Join-Path $env:LOCALAPPDATA 'Programs/OpenWall'
           'old application file' | Set-Content (Join-Path $installed 'obsolete-version.tmp')
           $second = Start-Process $installer -ArgumentList '/S' -Wait -PassThru
           if ($second.ExitCode -ne 0) { throw 'Upgrade installation failed' }
+          Assert-StartupShortcut
           if (Test-Path (Join-Path $installed 'obsolete-version.tmp')) { throw 'Obsolete app file retained' }
           if (Test-Path "$installed.previous") { throw 'Old app directory retained' }
           if ((Get-FileHash (Join-Path $media 'keep-imported.mp4')).Hash -ne $before) { throw 'Imported video changed' }
           if ((Get-FileHash $library).Hash -ne $beforeLibrary) { throw 'Library changed' }
-          Write-Output 'PASS: real Windows installer replaces the old application and preserves video/library bytes and paths'
+          $uninstall = Start-Process (Join-Path $installed 'Uninstall.exe') -ArgumentList '/S' -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw 'Uninstall failed' }
+          if (Test-Path -LiteralPath $startupLink) { throw 'Uninstall left the startup shortcut behind' }
+          if ((Get-FileHash (Join-Path $media 'keep-imported.mp4')).Hash -ne $before) { throw 'Uninstall changed the imported video' }
+          if ((Get-FileHash $library).Hash -ne $beforeLibrary) { throw 'Uninstall changed the library' }
+          Write-Output 'PASS: real Windows installer manages startup and preserves the video and library on upgrade and uninstall'
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.arch }}-installer
           path: release/*.exe
           retention-days: 1
   publish:
+    if: github.event_name != 'pull_request'
     needs: [macos, windows]
     runs-on: ubuntu-latest
     permissions:
