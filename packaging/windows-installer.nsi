@@ -83,6 +83,9 @@ Section "OpenWall"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\OpenWall"
   CreateShortcut "$SMPROGRAMS\OpenWall\OpenWall.lnk" "$INSTDIR\OpenWall.exe"
+  ; Keep the shortcut name stable so Windows retains its Startup apps setting on upgrade.
+  CreateDirectory "$SMSTARTUP"
+  CreateShortcut "$SMSTARTUP\OpenWall.lnk" "$INSTDIR\OpenWall.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenWall" "DisplayName" "OpenWall"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenWall" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenWall" "Publisher" "OpenWall contributors"
@@ -98,6 +101,7 @@ SectionEnd
 Section "Uninstall"
   ; Keep the durable library, imported videos and original source files.
   SetShellVarContext current
+  Delete "$SMSTARTUP\OpenWall.lnk"
   Delete "$SMPROGRAMS\OpenWall\OpenWall.lnk"
   RMDir "$SMPROGRAMS\OpenWall"
   DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\OpenWall"

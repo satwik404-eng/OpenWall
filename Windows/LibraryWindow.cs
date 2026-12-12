@@ -53,7 +53,7 @@ internal sealed class LibraryWindow : Form {
         tray.Icon = Icon; tray.Text = "OpenWall"; tray.ContextMenuStrip = menu; tray.Visible = true;
         tray.DoubleClick += (_, _) => { Show(); Activate(); };
         Shown += async (_, _) => await Initialize();
-        FormClosing += (_, e) => { if (!quitting) { e.Cancel = true; Hide(); } };
+        FormClosing += (_, e) => { if (!quitting && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); } };
         timer.Tick += async (_, _) => await Poll();
         SystemEvents.PowerModeChanged += PowerChanged;
         SystemEvents.DisplaySettingsChanged += DisplaysChanged;
@@ -294,7 +294,7 @@ internal sealed class LibraryWindow : Form {
 
     private void ChooseMedia() {
         if (folderScanning || model.State.MediaFolder is not { } folder) return;
-        using var picker = new OpenFileDialog {
+        using var picker = new System.Windows.Forms.OpenFileDialog {
             Title = "Import photo and video wallpapers", Multiselect = true, Filter = FolderMedia.PickerFilter,
             InitialDirectory = folder
         };
